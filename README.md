@@ -16,7 +16,7 @@ with a negative control.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ArchAstro/beads-harness/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/cgrunewald/beads-harness/main/install.sh | sh
 ```
 
 This clones the repo into `~/.beads-harness` (set `BEADS_HARNESS_HOME` to

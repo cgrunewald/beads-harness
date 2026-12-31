@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs bd (beads) and links the harness skills into ~/.claude/skills.
 #   ./install.sh                 this machine (from a clone), or:
-#   curl -fsSL https://raw.githubusercontent.com/ArchAstro/beads-harness/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/cgrunewald/beads-harness/main/install.sh | sh
 #   ./install.sh project [DIR]   put the harness in a project, or update the one
 #                                there: bh and the templates are replaced, your
 #                                config, contracts, goal, env, worker prompt and
@@ -10,7 +10,7 @@
 # ~/.beads-harness) first. Safe to run again: piped, or run from that clone,
 # it pulls the clone first. From any other clone it installs that clone as is.
 set -eu
-repo=https://github.com/ArchAstro/beads-harness
+repo=https://github.com/cgrunewald/beads-harness
 here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || pwd)
 home=${BEADS_HARNESS_HOME:-$HOME/.beads-harness}
 if [ ! -f "$here/skills/beads-harness/SKILL.md" ]; then

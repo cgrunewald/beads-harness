@@ -32,7 +32,7 @@ Every command is safe to run again.
 
    ```sh
    export BEADS_HARNESS_HOME="${BEADS_HARNESS_HOME:-$HOME/.beads-harness}"
-   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/ArchAstro/beads-harness "$BEADS_HARNESS_HOME"
+   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/cgrunewald/beads-harness "$BEADS_HARNESS_HOME"
    git -C "$BEADS_HARNESS_HOME" pull --ff-only
    "$BEADS_HARNESS_HOME/install.sh"
    ```
