@@ -5,7 +5,7 @@ description: Use when you set up the beads harness for parallel agent work in a 
 
 # Bootstrap the beads harness
 
-The harness lives in `ArchAstro/beads-harness`. This skill installs it on the
+The harness lives in `cgrunewald/beads-harness`. This skill installs it on the
 machine and sets it up in one project. Every step is safe to run again.
 
 ## 1. Machine (once)
@@ -15,7 +15,7 @@ machine and sets it up in one project. Every step is safe to run again.
 
    ```sh
    export BEADS_HARNESS_HOME="${BEADS_HARNESS_HOME:-$HOME/.beads-harness}"
-   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/ArchAstro/beads-harness "$BEADS_HARNESS_HOME"
+   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/cgrunewald/beads-harness "$BEADS_HARNESS_HOME"
    git -C "$BEADS_HARNESS_HOME" pull --ff-only
    "$BEADS_HARNESS_HOME/install.sh"
    ```

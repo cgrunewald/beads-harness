@@ -32,7 +32,7 @@ Every command is safe to run again.
 
    ```sh
    export BEADS_HARNESS_HOME="${BEADS_HARNESS_HOME:-$HOME/.beads-harness}"
-   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/ArchAstro/beads-harness "$BEADS_HARNESS_HOME"
+   [ -d "$BEADS_HARNESS_HOME/.git" ] || git clone https://github.com/cgrunewald/beads-harness "$BEADS_HARNESS_HOME"
    git -C "$BEADS_HARNESS_HOME" pull --ff-only
    "$BEADS_HARNESS_HOME/install.sh"
    ```
@@ -75,7 +75,7 @@ Every step is a `harness/bh` command. Run them from the project root.
 
 ```sh
 harness/bh doctor                 # setup and specs are sound (fix every PROBLEM)
-harness/bh seed                   # specs in harness/beads/ become beads
+harness/bh review --wait          # the person accepts the specs, which become beads
 harness/bh status                 # one progress line, then what to do next
 harness/bh config 04-store        # where this bead works and how it lands
 
@@ -103,6 +103,7 @@ What you do when a command refuses:
 | `conflicts in:` | In the worktree it names: merge the base, resolve, re-run the proof, land again. |
 | `makes a ratcheted measure worse` | Fix it, or `land NAME --accept "<reason>"` when the loss is intended. |
 | `works against B but this checkout is on A` | Set `isolation = "auto"` or `"worktree"`, or switch the checkout to B. |
+| `not created:` ... `not reviewed yet` on `seed` | The person accepts specs on the review page: `harness/bh review --wait`. Never accept for them. |
 | `the budget ... is spent` on `file` | Stop and report. The person raises `[loop] max_filed`, or use `--person` for their own asks. |
 
 `land` is safe to run again after any failure. Never commit, merge, or push
@@ -169,6 +170,7 @@ All keys:
 | `[git] remote`, `branch`, `trailer` | | Remote name; bead branch name (`bead/{name}`); last line of each commit. |
 | `[epic.<name>]` | `base`, `from`, `land`, `pr`, `into`, `isolation` | The same keys for specs with `Epic: <name>`. `from`: what a new base branch is cut from. |
 | `[gates] check` | list of commands | Must pass on the base branch, with the bead merged, before it lands. |
+| `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |
 | `[loop]` | `continuous`, `max_filed`, `max_open`, `goal` | The self-filing loop and its budget. |
 | `[measure.<name>]` | `cmd`, `better`, `target`, `ratchet` | A number the run tracks; with `ratchet`, landings may not make it worse. |
 | `label`, `beads_dir`, `project` | | bd label of this harness; a private beads database for a worktree checkout; name in prompts. |
@@ -207,8 +209,9 @@ Run `source harness/env.sh` first in every shell.
 | `harness/bh start NAME` | Prepare the bead's workdir and print its worker prompt. A new worktree starts from the base fast-forwarded to the remote, plus the branch of each dependency whose pull request is still open. |
 | `harness/bh land NAME` | Ownership, `Verify:` commands, gates; then commit, merge, push or pull request. |
 | `harness/bh block NAME --note Q` | Park a bead on a question for the person (`unblock` to resume). |
-| `harness/bh seed` | Create beads from `harness/beads/*.md`. Adds new specs and new dependencies. |
-| `harness/bh file NAME ...` | Write a new spec and seed it. |
+| `harness/bh review [--wait]` | Open the page where the person accepts proposed beads and follows progress and evidence. `--wait` returns their verdicts; `--stop` ends the server. |
+| `harness/bh seed` | Create beads from the accepted specs in `harness/beads/`. Adds new dependencies. |
+| `harness/bh file NAME ...` | Propose a new bead: write its spec. |
 | `harness/bh scout` | What to file next: goal, measures, what beads left behind, budget. |
 | `harness/bh ship` | Push the base branch and open its pull request. When every bead went out as its own pull request (`land = "pr"`), it lists them with their state instead and pushes nothing. |
 | `harness/bh config [NAME]` | Settings in effect; for one bead: its branch, landing, workdir. |
@@ -229,5 +232,6 @@ Run `source harness/env.sh` first in every shell.
    on it.
 6. One commit per bead, made by `harness/bh land`. A bead counts for its
    dependents only after it has landed.
-7. Where the work goes (branch, push, pull request) is written in
+7. A spec becomes a bead only when the person accepts it.
+8. Where the work goes (branch, push, pull request) is written in
    `harness/config.toml`, not decided bead by bead.

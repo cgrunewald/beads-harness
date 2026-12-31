@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bead review</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7' fill='none' stroke='%232a55b0' stroke-width='7'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --mat: #d9e1e6; --mat-row: #cfd9df; --sheet: #f7f9fa; --ink: #1b2b3d; --soft: #51647a; --line: #b9c6cf;
+  --thread: #8da0b0; --cobalt: #2a55b0; --on-cobalt: #fff; --turquoise: #178a90; --ochre: #b9780c; --jade: #2b7a55;
+  --garnet: #a52a41; --code: #e9eef1; --add: #d5ecdf; --del: #f6dade;
+  --ui: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mat: #1a2734; --mat-row: #203040; --sheet: #22313f; --ink: #e3ebf1; --soft: #a3b4c3; --line: #3b4e60;
+    --thread: #587085; --cobalt: #8fb0f5; --on-cobalt: #14202c; --turquoise: #4fc3c7; --ochre: #e6ad4c; --jade: #6cc79a;
+    --garnet: #f0899a; --code: #192531; --add: #1f4636; --del: #552c37;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--mat); color: var(--ink); font: 15px/1.5 var(--ui); height: 100vh;
+  display: flex; flex-direction: column; }
+button, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+
+header { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; padding: 14px 24px; }
+h1 { font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
+header .branch { color: var(--soft); font-size: 14px; margin-right: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; margin: 0; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.glyph { width: 26px; height: 26px; flex: none; display: block; }
+.legend .glyph { width: 18px; height: 18px; }
+#banner { padding: 8px 24px; background: var(--garnet); color: var(--sheet); white-space: pre-wrap; }
+#banner:empty { display: none; }
+#banner.good { background: var(--jade); }
+
+main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1fr); min-height: 0; flex: 1; }
+#chart { position: relative; overflow: auto; padding: 0 24px 32px; }
+#chart svg.threads { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
+.threads path { fill: none; stroke: var(--thread); stroke-width: 1.2; opacity: .5; }
+.threads path.near { stroke: var(--cobalt); stroke-width: 2.4; opacity: 1; }
+.wave { position: relative; display: grid; grid-template-columns: 58px 1fr; padding: 14px 0 26px; }
+.wave h2 { font-size: 14px; font-weight: 500; color: var(--soft); padding-top: 9px; }
+.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 10px 14px; }
+.bead { display: flex; gap: 9px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 7px;
+  border-radius: 20px; cursor: pointer; min-width: 0; position: relative; }
+.bead:hover { background: var(--mat-row); }
+.bead[aria-current=true] { background: var(--sheet); }
+.bead span { min-width: 0; line-height: 1.3; padding-top: 3px; }
+.bead b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.bead small { color: var(--soft); font-size: 13px; display: block; }
+.bead small.warn { color: var(--garnet); }
+.empty { max-width: 46ch; padding: 48px 0; color: var(--soft); }
+
+#side { background: var(--sheet); display: grid; grid-template-rows: 1fr auto auto; min-height: 0; min-width: 0; }
+#detail { overflow: auto; padding: 22px 28px 28px; min-width: 0; }
+#detail h2 { font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+#detail h3 { font-size: 15px; font-weight: 600; margin: 24px 0 6px; }
+.sub { color: var(--soft); font-size: 14px; margin-top: 3px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 18px 0 0; }
+dt { color: var(--soft); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+code, pre, .edit { font-family: var(--mono); font-size: 13px; }
+code { background: var(--code); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+dd code { display: inline-block; margin: 0 6px 3px 0; }
+pre { background: var(--code); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; overflow: auto; max-height: 360px;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.text { white-space: pre-wrap; max-width: 76ch; overflow-wrap: anywhere; }
+.callout { border-left: 4px solid var(--garnet); padding: 2px 0 2px 12px; margin-top: 14px; white-space: pre-wrap; }
+.callout.info { border-color: var(--ochre); }
+.diff span { display: block; } .diff .add { background: var(--add); } .diff .del { background: var(--del); }
+.link { background: none; border: 0; padding: 0; color: var(--cobalt); text-decoration: underline; cursor: pointer; }
+a { color: var(--cobalt); overflow-wrap: anywhere; }
+details { margin-top: 6px; } summary { cursor: pointer; }
+.callout + .check { margin-top: 14px; }
+.check { padding: 6px 0; border-top: 1px solid var(--line); }
+.check:last-of-type { border-bottom: 1px solid var(--line); }
+.check summary, .check > div { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; align-items: baseline; }
+.check summary { grid-template-columns: 74px 1fr auto auto; }
+.more { color: var(--cobalt); text-decoration: underline; }
+.check summary { list-style: none; } .check summary::-webkit-details-marker { display: none; }
+.pass { color: var(--jade); font-weight: 600; } .fail { color: var(--garnet); font-weight: 600; }
+.busy { color: var(--ochre); font-weight: 600; } .quiet { color: var(--soft); }
+.files { margin: 0; padding: 0; list-style: none; } .files li { display: flex; gap: 10px; justify-content: space-between; }
+.time { list-style: none; margin: 0; padding: 0; }
+.time li { display: grid; grid-template-columns: 138px 1fr; gap: 10px; overflow-wrap: anywhere; }
+.time time { color: var(--soft); }
+
+#act, #send { border-top: 1px solid var(--line); padding: 14px 28px; }
+#act:empty, #send:empty { display: none; }
+textarea { width: 100%; background: var(--mat); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical;
+  display: block; }
+label { display: block; font-size: 14px; color: var(--soft); margin-bottom: 4px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.btn { border: 1px solid var(--thread); background: none; border-radius: 18px; padding: 6px 16px; cursor: pointer; font-weight: 500; }
+.btn:hover { background: var(--mat-row); }
+.btn.main { background: var(--cobalt); border-color: var(--cobalt); color: var(--on-cobalt); }
+.btn.main:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: .5; cursor: default; }
+kbd { font: 12px var(--mono); opacity: .7; margin-left: 6px; }
+.edit { min-height: 45vh; }
+@media (max-width: 860px) {
+  body { height: auto; display: block; } main { display: block; } #chart { overflow: visible; }
+  #detail { padding: 20px; } #act, #send { padding: 14px 20px; } .wave { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .glyph .live { animation: turn 2.4s linear infinite; transform-origin: 12px 12px; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+}
+</style>
+</head>
+<body>
+<header><h1 id="project">Bead review</h1><span class="branch" id="branch"></span><ul class="legend" id="legend"></ul></header>
+<div id="banner" role="status"></div>
+<main>
+  <section id="chart" aria-label="Beads by wave"></section>
+  <section id="side" aria-label="Selected bead"><div id="detail"></div><div id="act"></div><div id="send"></div></section>
+</main>
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+// name -> what a person calls it, colour, and how full the bead is
+const STATES = {
+  "proposed":    ["To review", "ink", 0],
+  "changes":     ["Changes asked", "garnet", 0],
+  "accepted":    ["Accepted", "cobalt", .5],
+  "needs-you":   ["Needs your answer", "garnet", 1],
+  "waiting":     ["Waiting", "thread", 1],
+  "ready":       ["Ready", "turquoise", 1],
+  "in-progress": ["In progress", "ochre", .5],
+  "to-land":     ["Done, not checked", "ochre", 1],
+  "landed":      ["Landed", "jade", 1],
+  "rejected":    ["Rejected", "thread", 0],
+  "missing":     ["Bead not found", "garnet", 0],
+};
+const PROPOSAL = ["proposed", "changes", "accepted", "rejected"];
+let S = null, D = null, sel = decodeURIComponent(location.hash.slice(1)), editing = null, busy = false;
+const drafts = {}, open = new Set();
+let shown = "", acted = "", sent = "";
+
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...kids.flat(9).filter(x => x != null && x !== false && x !== ""));
+  return e;
+}
+function svg(tag, props, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props || {})) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+// A bead seen from its hole: a ring. Hollow until accepted, whole when done.
+function glyph(state) {
+  const [, color, full] = STATES[state] || STATES.missing, c = `var(--${color})`;
+  const g = svg("svg", { class: "glyph", viewBox: "0 0 24 24", "aria-hidden": "true" });
+  if (full === 1) {
+    g.append(svg("circle", { cx: 12, cy: 12, r: 6.7, fill: "none", stroke: c, "stroke-width": 7 }));
+  } else {
+    g.append(svg("circle", { cx: 12, cy: 12, r: 9.6, fill: "var(--mat)", stroke: c, "stroke-width": 1.8 }),
+             svg("circle", { cx: 12, cy: 12, r: 3.2, fill: "none", stroke: c, "stroke-width": 1.4 }));
+    if (full) g.append(svg("path", { d: "M5.3 12 A6.7 6.7 0 0 1 18.7 12", fill: "none", stroke: c, "stroke-width": 6,
+                                     class: state === "in-progress" ? "live" : "" }));
+    if (state === "rejected") g.append(svg("path", { d: "M5 19 L19 5", stroke: c, "stroke-width": 1.8 }));
+  }
+  return g;
+}
+
+async function api(path, data) {
+  let r;
+  try {
+    r = await fetch(path, { method: data ? "POST" : "GET", body: data && JSON.stringify(data),
+      headers: { "X-Review-Token": TOKEN, "Content-Type": "application/json" } });
+  } catch { throw new Error("The review server has stopped. Run harness/bh review to start it again, then reload."); }
+  const out = await r.json();
+  if (!r.ok) throw Object.assign(new Error(out.error), { code: r.status });
+  return out;
+}
+function say(text, good) { $("banner").textContent = text || ""; $("banner").className = good ? "good" : ""; }
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const bead = n => S.beads.find(b => b.name === n);
+const inOrder = () => [...S.beads].sort((a, b) => a.wave - b.wave);
+
+function hint(b) {
+  const l = b.last;
+  if (b.state === "needs-you") return [STATES[b.state][0], true];
+  if (b.problems.length) return [plural(b.problems.length, "problem"), true];
+  if (l && l.result === "running") return [l.what === "land" ? "Landing now" : "Checking now"];
+  if (b.state === "to-land" && l && l.result === "refused") return ["Landing refused", true];
+  if (b.state === "landed") return l && l.no_verify ? ["Landed without checks", true]
+    : l && l.what === "land" ? [`${l.passed} of ${plural(l.checks, "check")} passed`] : ["No evidence saved"];
+  if (b.edited && b.state === "proposed") return ["Edited since you reviewed it"];
+  if (b.edited) return ["Spec edited since you accepted it", true];
+  if (b.state === "waiting") return ["Waits for " + b.waits.map(w => w.split(" ")[0]).join(", ")];
+  if (b.state === "proposed" && b.self_filed) return ["Filed by the agent"];
+  return [STATES[b.state][0]];
+}
+
+function drawChart() {
+  const box = $("chart"), top = box.scrollTop, focus = document.activeElement?.dataset?.bead;
+  if (!S.beads.length) {
+    box.replaceChildren(h("p", { class: "empty" }, "There are no bead specs yet. Ask your agent to bead out a goal. " +
+      "Each spec it writes in harness/beads/ appears here for you to accept."));
+    return;
+  }
+  const waves = [...new Set(S.beads.map(b => b.wave))].sort((a, b) => a - b);
+  box.replaceChildren(svg("svg", { class: "threads", "aria-hidden": "true" }), ...waves.map(w =>
+    h("div", { class: "wave" }, h("h2", {}, `Wave ${w}`), h("div", { class: "row" }, S.beads.filter(b => b.wave === w).map(b => {
+      const [text, warn] = hint(b);
+      return h("button", { class: "bead", "data-bead": b.name, "aria-current": String(b.name === sel), title: b.title,
+                           onclick: () => select(b.name) },
+        glyph(b.state), h("span", {}, h("b", {}, b.name), h("small", { class: warn ? "warn" : "" }, text)));
+    })))));
+  box.scrollTop = top;
+  if (focus) box.querySelector(`[data-bead="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  drawThreads();
+}
+function drawThreads() {
+  const box = $("chart"), layer = box.querySelector(".threads");
+  if (!layer) return;
+  layer.replaceChildren();
+  layer.setAttribute("width", 0); layer.setAttribute("height", 0);
+  layer.setAttribute("width", box.scrollWidth); layer.setAttribute("height", box.scrollHeight);
+  const zero = box.getBoundingClientRect(), at = {};
+  for (const e of box.querySelectorAll(".bead")) {
+    const r = e.querySelector(".glyph").getBoundingClientRect();
+    at[e.dataset.bead] = { x: r.left - zero.left + box.scrollLeft + r.width / 2, y: r.top - zero.top + box.scrollTop, h: r.height };
+  }
+  const near = [];
+  for (const b of S.beads) for (const d of b.deps) {
+    const p = at[d], q = at[b.name];
+    if (!p || !q) continue;
+    const y1 = p.y + p.h, y2 = q.y, bend = Math.max(18, (y2 - y1) / 2);
+    // A thread through a third bead would read as a dependency on it: bow around.
+    const others = Object.entries(at).filter(([n]) => n !== d && n !== b.name).map(([, o]) => o);
+    const clear = o => {
+      for (let t = .04; t < 1; t += .04) {
+        const u = 1 - t, x = p.x * (u ** 3 + 3 * u * u * t) + q.x * (t ** 3 + 3 * u * t * t) + o * 3 * u * t;
+        const y = y1 * u ** 3 + 3 * (y1 + bend) * u * u * t + 3 * (y2 - bend) * u * t * t + y2 * t ** 3;
+        if (others.some(g => Math.hypot(x - g.x, y - g.y - g.h / 2) < g.h / 2 + 4)) return false;
+      }
+      return true;
+    };
+    const o = [0, -28, 28, -40, 40, -56, 56, 84, 120].find(clear) || 0;
+    const path = svg("path", { d: `M${p.x} ${y1} C${p.x + o} ${y1 + bend} ${q.x + o} ${y2 - bend} ${q.x} ${y2}` });
+    if (b.name === sel || d === sel) { path.setAttribute("class", "near"); near.push(path); } else layer.append(path);
+  }
+  layer.append(...near);
+}
+
+function drawTop() {
+  $("project").textContent = S.project;
+  $("branch").textContent = `on ${S.branch}`;
+  document.title = `${S.project}: bead review`;
+  const count = {};
+  S.beads.forEach(b => count[b.state] = (count[b.state] || 0) + 1);
+  $("legend").replaceChildren(...Object.keys(STATES).filter(s => count[s]).map(s =>
+    h("li", {}, glyph(s), `${count[s]} ${STATES[s][0].toLowerCase()}`)));
+}
+
+const codes = list => list.length ? list.map(x => h("code", {}, x)) : "none";
+const names = list => list.length ? list.map((n, i) => [i ? ", " : "", bead(n)
+  ? h("button", { class: "link", onclick: () => select(n) }, n) : n]) : "nothing";
+function fold(key, title, ...body) {
+  const id = sel + "/" + key;
+  return h("details", { open: open.has(id), ontoggle: e => e.target.open ? open.add(id) : open.delete(id) }, h("summary", {}, title), ...body);
+}
+const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function checkRow(c, key) {
+  const mark = c.exit === null ? h("span", { class: "busy" }, "Running") : c.exit === 0 ? h("span", { class: "pass" }, "Passed")
+    : h("span", { class: "fail" }, "Failed");
+  const what = c.kind === "ownership" ? "Changed only the files it owns" : c.kind === "measure" ? ["Measure ", h("code", {}, c.cmd)]
+    : [c.kind === "gate" ? "Gate " : "", h("code", {}, c.cmd)];
+  const line = [mark, h("span", {}, what), h("span", { class: "quiet" }, c.seconds == null ? "" : c.seconds < 1 ? "under 1s" : `${c.seconds}s`)];
+  const out = [c.exit ? (c.kind === "ownership" ? "Files outside its paths:\n" : c.kind === "measure" ? "" : `Exit code ${c.exit}\n`) : "",
+               c.cut ? "(the start of the output was cut)\n" : "", c.output].join("");
+  if (!out.trim()) return h("div", { class: "check" }, h("div", {}, line));
+  // A failure shows its output at once; `open` then holds the ones you closed.
+  const id = sel + "/" + key, flip = !!c.exit;
+  return h("details", { class: "check", open: open.has(id) !== flip, ontoggle: e => e.target.open !== flip ? open.add(id) : open.delete(id) },
+    h("summary", {}, line, h("span", { class: "more" }, "Output")), h("pre", {}, out));
+}
+const RESULT = { landed: ["Landed", "pass"], refused: ["Landing refused", "fail"], passed: ["Checks passed", "pass"],
+  failed: ["Checks failed", "fail"], running: ["Running now", "busy"], stopped: ["Stopped before it finished", "fail"] };
+function attempt(a) {
+  const [text, cls] = RESULT[a.result] || [a.result, ""];
+  return [h("p", {}, h("span", { class: cls }, text), " ", h("span", { class: "quiet" }, when(a.at))),
+    a.no_verify && h("p", { class: "callout" }, "It landed with --no-verify: the harness ran no checks."),
+    a.reason && h("p", { class: "callout" }, a.reason),
+    a.also?.length ? h("p", { class: "callout info" }, "Accepted outside its paths: ", codes(a.also)) : null,
+    a.accept && h("p", { class: "callout info" }, "Accepted a worse measure: " + a.accept),
+    a.checks.map((c, i) => checkRow(c, a.at + i)),
+    (a.commit || a.pr) && h("p", { class: "sub" }, a.commit && ["Commit ", h("code", {}, a.commit.slice(0, 10))]),
+    a.files?.length ? fold("files" + a.at, plural(a.files.length, "file") + " changed", h("ul", { class: "files" }, a.files.map(f =>
+      h("li", {}, h("code", {}, f.path), h("span", {}, h("span", { class: "pass" }, "+" + f.added), " ",
+        h("span", { class: "fail" }, "-" + f.removed)))))) : null];
+}
+function diff(text) {
+  return h("pre", { class: "diff" }, text.split("\n").slice(2).map(l =>
+    h("span", { class: l[0] === "+" ? "add" : l[0] === "-" ? "del" : "" }, l || " ")));
+}
+// The spec's body without the header lines shown above it.
+function prose(body) {
+  const lines = body.split("\n");
+  while (lines.length && (/^[A-Z][A-Za-z-]*:/.test(lines[0]) || !lines[0].trim())) {
+    if (/^Prove:/.test(lines[0])) break;
+    lines.shift();
+  }
+  return lines.join("\n");
+}
+
+function drawDetail() {
+  const b = bead(sel), box = $("detail");
+  if (!b || !D || D.name !== sel) { box.replaceChildren(h("p", { class: "sub" }, S.beads.length ? "Select a bead." : "")); return; }
+  const isNew = PROPOSAL.includes(b.state), users = S.beads.filter(x => x.deps.includes(sel)).map(x => x.name);
+  const key = JSON.stringify([b, D, users, editing === sel]);
+  if (key === shown) return;
+  const same = box.dataset.bead === sel, top = box.scrollTop;
+  shown = key;
+  box.dataset.bead = sel;
+  if (editing === sel) {
+    box.replaceChildren(h("h2", {}, `Edit ${sel}`), h("p", { class: "sub" }, "You accept it after saving."),
+      h("textarea", { class: "edit", id: "edit", "aria-label": "Spec text", spellcheck: "false" }));
+    $("edit").value = D.text;
+    $("edit").focus();
+    return;
+  }
+  const spec = [
+    h("dl", {}, h("dt", {}, "May change"), h("dd", {}, codes(b.owns)),
+      h("dt", {}, "Proof it must pass"), h("dd", {}, b.verify.length ? codes(b.verify) : "No command, so it cannot be re-run"),
+      h("dt", {}, "Waits for"), h("dd", {}, names(b.deps)), h("dt", {}, "Makes possible"), h("dd", {}, names(users)),
+      D.lands && [h("dt", {}, "Lands as"), h("dd", {}, D.lands)], b.epic && [h("dt", {}, "Epic"), h("dd", {}, b.epic)],
+      b.from && [h("dt", {}, "Came from"), h("dd", {}, names([b.from]))]),
+    h("h3", {}, "What to build"), h("div", { class: "text" }, prose(D.body) || "The spec does not say.")];
+  const kids = [h("h2", {}, b.title),
+    h("p", { class: "sub" }, [b.name, STATES[b.state][0], b.id && `bead ${b.id}`, b.self_filed && "filed by the agent"].filter(Boolean).join(", ")),
+    b.problems.map(p => h("p", { class: "callout" }, p)), b.notes.map(p => h("p", { class: "callout info" }, p)),
+    b.comment && h("p", { class: "callout info" }, (b.was === "rejected" ? "You rejected it: " : b.was === "changes" ? "You asked for: " : "You said: ") + b.comment),
+    D.diff && [h("h3", {}, isNew ? "What changed since you reviewed it" : "The spec was edited after you accepted it"), diff(D.diff)]];
+  if (isNew) kids.push(spec);
+  else {
+    if (b.state === "needs-you") kids.push(h("h3", {}, "The worker asks"), h("div", { class: "text" }, b.question));
+    if (b.waits.length) kids.push(h("p", { class: "callout info" }, "Waits for " + b.waits.join(", ")));
+    kids.push(h("h3", {}, "What the harness checked"));
+    if (D.attempts.length) {
+      kids.push(attempt(D.attempts[0]));
+      if (D.attempts.length > 1) kids.push(fold("older", plural(D.attempts.length - 1, "earlier attempt"), D.attempts.slice(1).map(a =>
+        h("div", { style: "margin-top:14px" }, attempt(a)))));
+    } else kids.push(h("p", { class: "quiet" }, b.state === "landed" ? "It landed before evidence was kept."
+      : "Nothing yet. The harness re-runs the proof when the bead lands."));
+    if (b.pr) kids.push(h("p", {}, h("a", { href: /^https:\/\//.test(b.pr) ? b.pr : null, target: "_blank", rel: "noreferrer" }, b.pr),
+      b.pr_state && ` ${b.pr_state.toLowerCase()}`));
+    if (D.report) {
+      const report = b.left ? D.report.replace(b.left, "").trim() : D.report;
+      kids.push(h("h3", {}, "What the worker says"), h("p", { class: "sub" }, "The worker's own account."),
+        h("div", { class: "text" }, report || "Only what is left, below."));
+    }
+    if (b.left) kids.push(h("h3", {}, "Left to do"), h("div", { class: "text" }, b.left.replace(/^[^:]*:\s*/, "")));
+    if (D.files.length) kids.push(h("h3", {}, "Files it has changed so far"), h("ul", { class: "files" }, D.files.map(f => h("li", {}, h("code", {}, f)))));
+    if (D.worker_notes) kids.push(fold("notes", "Notes on the bead", h("pre", {}, D.worker_notes)));
+    if (D.timeline.length) kids.push(h("h3", {}, "Timeline"), h("ul", { class: "time" }, D.timeline.map(e =>
+      h("li", {}, h("time", {}, when(e.at)), h("span", {}, e.text)))));
+    kids.push(h("h3", {}, "Spec"), fold("spec", "Show what was asked for", spec));
+  }
+  box.replaceChildren(h("div", {}, kids));
+  box.scrollTop = same ? top : 0;
+}
+
+// The buttons keep what you are typing: they are redrawn only when the bead or its state changes.
+function drawAct() {
+  const b = bead(sel), key = b ? [sel, b.state, b.edited, editing === sel].join() : "";
+  if (key === acted) return;
+  acted = key;
+  const box = $("act");
+  if (!b) return box.replaceChildren();
+  const btn = (text, fn, main, k) => h("button", { class: "btn" + (main ? " main" : ""), onclick: fn }, text, k && h("kbd", {}, k));
+  const note = (label, id) => {
+    const t = h("textarea", { id, rows: 2, oninput: e => drafts[sel] = e.target.value });
+    t.value = drafts[sel] || "";
+    return [h("label", { for: id }, label), t];
+  };
+  if (editing === sel) box.replaceChildren(h("div", { class: "buttons", style: "margin:0" }, btn("Save spec", saveEdit, true),
+    btn("Discard edits", () => { editing = null; draw(); })));
+  else if (PROPOSAL.includes(b.state)) box.replaceChildren(...note("Comment for the agent", "comment"), h("div", { class: "buttons" },
+    b.state !== "accepted" && btn("Accept", () => judge("accepted"), true, "A"),
+    btn("Ask for changes", () => judge("changes"), false, "C"), b.state !== "rejected" && btn("Reject", () => judge("rejected"), false, "R"),
+    btn("Edit spec", () => { editing = sel; draw(); })));
+  else if (b.state === "needs-you") box.replaceChildren(...note("Your answer", "answer"),
+    h("div", { class: "buttons" }, btn("Send answer", answer, true)));
+  else if (b.edited) box.replaceChildren(h("div", { class: "buttons", style: "margin:0" }, btn("Accept the edited spec", () => judge("accepted"), true)));
+  else box.replaceChildren();
+}
+function drawSend() {
+  const n = s => S.beads.filter(b => b.state === s).length, ok = n("accepted"), fresh = s => S.beads.filter(b => b.state === s && !b.told).length,
+    back = fresh("changes"), no = fresh("rejected"), left = n("proposed");
+  const key = [ok, back, no, left, busy, S.required].join();
+  if (key === sent) return;
+  sent = key;
+  if (!ok && !back && !no) return $("send").replaceChildren();
+  const text = [ok && `Create ${plural(ok, "bead")}`, back && (ok ? "send back " : "Send back ") + back].filter(Boolean).join(" and ") || "Send review";
+  const old = $("overall")?.value || "";
+  $("send").replaceChildren(h("label", { for: "overall" }, "Note on the whole plan (optional)"), h("textarea", { id: "overall", rows: 1 }),
+    h("div", { class: "buttons" }, h("button", { class: "btn main", disabled: busy, onclick: finish }, busy ? "Creating beads" : text),
+      left ? h("span", { class: "quiet" }, `${left} still to review`) : null));
+  $("overall").value = old;
+}
+function draw() { drawTop(); drawChart(); drawDetail(); drawAct(); drawSend(); }
+
+async function load(fresh) {
+  const next = await api("/api/state" + (fresh ? "?fresh=1" : ""));
+  const changed = JSON.stringify(next) !== JSON.stringify(S);
+  S = next;
+  if (!bead(sel)) sel = (inOrder().find(b => ["needs-you", "proposed"].includes(b.state)) || inOrder()[0] || {}).name || "";
+  const want = sel, d = want && editing !== want ? await api("/api/bead?name=" + encodeURIComponent(want)) : D;
+  if (want !== sel) return;
+  D = d;
+  if (changed) draw(); else { drawDetail(); drawAct(); }
+  if (S.error) say("Could not read the beads database, so this may be out of date.\n" + S.error);
+  else if ($("banner").className !== "good" && !$("banner").dataset.hold) say("");
+}
+function fail(e) { say(e.message); $("banner").dataset.hold = "1"; }
+async function act(fn) {
+  delete $("banner").dataset.hold;
+  say("");
+  try { await fn(); } catch (e) { fail(e); if (e.code === 409) await load(true).catch(fail); }
+}
+async function select(name) {
+  if (editing && editing !== name) {
+    if ($("edit") && $("edit").value !== D.text && !confirm("Discard your edits to " + editing + "?")) return;
+    editing = null;
+  }
+  sel = name;
+  history.replaceState(null, "", "#" + encodeURIComponent(name));
+  document.querySelectorAll(".bead").forEach(e => e.setAttribute("aria-current", String(e.dataset.bead === name)));
+  document.querySelector('.bead[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  drawThreads(); drawAct();
+  await act(() => load(false));
+}
+function judge(verdict) {
+  const b = bead(sel), name = sel, comment = (drafts[sel] || "").trim();
+  if (verdict === "changes" && !comment) { $("comment")?.focus(); fail(new Error("Say what should change, so the agent can act on it.")); return; }
+  return act(async () => {
+    await api("/api/review", { name, hash: D.name === name ? D.hash : b.hash, verdict, comment });
+    delete drafts[name];
+    acted = "";
+    await load(true);
+    const next = PROPOSAL.includes(b.state) && inOrder().find(x => x.state === "proposed");
+    if (next && sel === name) await select(next.name);
+  });
+}
+const saveEdit = () => act(async () => {
+  await api("/api/edit", { name: sel, hash: D.hash, text: $("edit").value });
+  editing = null;
+  await load(true); draw();
+});
+const answer = () => act(async () => {
+  await api("/api/unblock", { name: sel, note: drafts[sel] || "" });
+  delete drafts[sel];
+  await load(true);
+});
+const finish = () => act(async () => {
+  busy = true; drawSend();
+  try {
+    const r = await api("/api/finish", { note: $("overall").value });
+    $("overall").value = "";
+    if (r.held.length) fail(new Error(`${plural(r.created.length, "bead")} created. Not created: ${r.held.join(", ")}\n${r.output}`));
+    else say(`Review sent. ${plural(r.created.length, "bead")} created.`, true);
+  } finally { busy = false; }
+  await load(true);
+});
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !S || editing || /TEXTAREA|INPUT/.test(e.target.tagName)) return;
+  const b = bead(sel), list = inOrder(), i = list.findIndex(x => x.name === sel), isNew = b && PROPOSAL.includes(b.state);
+  if (e.key === "j" && list[i + 1]) select(list[i + 1].name);
+  else if (e.key === "k" && list[i - 1]) select(list[i - 1].name);
+  else if (e.key === "a" && isNew && b.state !== "accepted" && D?.name === sel) judge("accepted");
+  else if (e.key === "r" && isNew && b.state !== "rejected" && D?.name === sel) judge("rejected");
+  else if (e.key === "c" && isNew) { e.preventDefault(); $("comment").focus(); }
+});
+new ResizeObserver(() => S && drawThreads()).observe($("chart"));
+load(true).catch(fail);
+setInterval(() => { if (!document.hidden && !busy) load(false).catch(fail); }, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false).catch(fail); });
+</script>
+</body>
+</html>

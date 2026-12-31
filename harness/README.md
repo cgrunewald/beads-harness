@@ -17,6 +17,15 @@ One command does everything: `harness/bh` (`harness/bh --help`).
 | `env.sh` | What every shell sources first (toolchain paths, no interactive prompts). |
 | `journal.md` | Written by `bh`: what started, landed, was filed or blocked. Read its tail at the start of a session. |
 | `ids.json`, `measures.json` | Written by `bh`: bead ids, recorded measures. |
+| `review.py`, `review.html` | The page `bh review` opens. |
+| `reviews.json` | The person's verdict on each spec. Only the review page writes it. |
+| `evidence/` | What `bh verify` and `bh land` ran and saw. Not in git. |
+
+## Review
+
+A spec becomes a bead only after the person accepts it on the page
+`harness/bh review` opens. `harness/bh review --wait` returns their verdicts to
+the agent. The same page shows progress and evidence.
 
 ## The loop
 

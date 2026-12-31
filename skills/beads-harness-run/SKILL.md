@@ -50,6 +50,11 @@ run again.
 
 ## Keep moving
 
+- Proposed beads wait for the person, the rest of the run does not. When
+  `harness/bh status` lists specs waiting for review, run
+  `harness/bh review --wait` in the background, tell the person, and keep
+  landing and starting accepted beads. It returns their verdicts.
+
 - A worker's question for the person does not stop the run:
   `harness/bh block NAME --note "<question, options, your recommendation>"`,
   continue with every other bead, and ask at the next report. When they
@@ -83,7 +88,7 @@ make the edit yourself or accept the worker's with
 
 ## When the person changes the product mid-run
 
-Their ask becomes a bead like any other:
+Their ask becomes a proposal like any other, which they accept on the review page:
 `harness/bh file NAME --person --title ... --owns ... --verify ... --body -`.
 If it changes a concept running beads build on, first stop starting beads
 that touch it, make the change across the code yourself in one pass, update

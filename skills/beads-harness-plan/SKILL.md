@@ -1,6 +1,6 @@
 ---
 name: beads-harness-plan
-description: Use after beads-harness-bootstrap, when you turn a design or a goal into a bead graph for parallel workers ("bead this out", "split this into beads", "plan the waves", "write the bead specs"). Settles the product decisions and where the work lands (base branch, push or pull request, epics on feature branches, in harness/config.toml), writes CONTRACTS.md, the interface and walking-skeleton beads, one spec per unit of work with ownership and proof, resolves shared dependencies, and seeds the graph.
+description: Use after beads-harness-bootstrap, when you turn a design or a goal into a bead graph for parallel workers ("bead this out", "split this into beads", "plan the waves", "write the bead specs"). Settles the product decisions and where the work lands (base branch, push or pull request, epics on feature branches, in harness/config.toml), writes CONTRACTS.md, the interface and walking-skeleton beads, one spec per unit of work with ownership and proof, resolves shared dependencies, and has the person accept each bead on the review page before it is created.
 ---
 
 # Plan the bead graph
@@ -95,14 +95,27 @@ For each library or service the design depends on, write a tiny test that
 proves it works in this environment (for example: the storage library
 against the local fake). A wrong assumption here fails every worker at once.
 
-## 7. Seed
+## 7. Review and create
 
 `harness/bh doctor` (fix every PROBLEM: overlapping `Owns:`, unknown
-dependencies, a bead that waits for one landing on another branch), then
-`harness/bh seed` and `harness/bh status`. Wave 1 should be several beads
+dependencies, a bead that waits for one landing on another branch). Then the
+person reviews the specs; nothing is created before they accept it:
+
+1. Run `harness/bh review --wait` in the background and tell the person the
+   page is open. It returns when they send their review.
+2. It prints what was created, what they want changed and why, and what they
+   rejected. Edit those specs as asked, run `doctor`, and ask again with the
+   same command. Do not bring back a rejected bead in another form.
+3. Start the beads that were created; the rest can be reviewed meanwhile.
+
+Never write `harness/reviews.json`, call the page's server, or set
+`[review] required = false` yourself: the acceptance is the person's. With
+`required = false`, set by them, run `harness/bh seed` instead.
+
+Check with `harness/bh status`. Wave 1 should be several beads
 wide. Spec files can be in any order; dependencies added to a spec later
 are picked up by running `seed` again. Commit the specs, `config.toml`,
-`CONTRACTS.md`, and `harness/ids.json`.
+`CONTRACTS.md`, `harness/reviews.json`, and `harness/ids.json`.
 
 If the run should keep going past this plan on its own, set up
 `beads-harness-loop` now (goal, measures, budget).
