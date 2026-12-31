@@ -47,6 +47,33 @@ In your project, ask your agent, one step at a time:
 5. "Keep going on your own until the goal is met." (`beads-harness-loop`:
    a goal, measures, and a budget; the orchestrator files its own beads.)
 
+## Review before anything is created
+
+![The review page: beads by wave on the left, one bead's checks and its worker's report on the right](docs/review.png)
+
+A spec is a proposal until you accept it. `harness/bh review` opens a local
+page with every proposed bead in its place in the graph. Accept it, reject it,
+edit it, or say what should change. "Create beads" makes the accepted ones and
+hands the rest, with your comments, to the agent waiting in
+`bh review --wait`. Beads the agent files for itself wait for you too. If a
+spec changes after you accept it, it needs a new look, and the page shows
+the difference.
+
+The same page then follows the run: what is ready, in progress, landed or
+waiting for your answer. For each bead it keeps apart what the harness checked
+(each command, its exit code and output, the commit and its files) and what
+the worker says.
+
+- The page is served on 127.0.0.1 only and stops after two idle hours, or
+  with `bh review --stop`.
+- Your verdicts are in `harness/reviews.json`, committed with the beads.
+  Command output is in `harness/evidence/`, which stays out of git because it
+  can hold secrets.
+- Beads that exist already are not affected. `[review] required = false` in
+  `config.toml` turns the gate off.
+- The gate keeps an honest agent in step with you. It is not a security
+  boundary: an agent with a shell on your machine can write the same files.
+
 ## How a run works
 
 ```text
@@ -56,9 +83,9 @@ decisions settled        bh status ── ready beads
 config.toml (landing)         │
 CONTRACTS.md                  ├── bh start NAME -> a worker per bead, in parallel
 01-interfaces  ──┐            │        claim, build in Owns: paths, prove, close
-02-skeleton      ├─ bh seed   │        with a report that ends in "Left: ..."
+02-skeleton      ├─ review    │        with a report that ends in "Left: ..."
 NN-components    │            │
-NN-integration ──┘            ├── on each close: bh land NAME
+NN-integration ──┘  + seed    ├── on each close: bh land NAME
                               │        ownership -> Verify: -> gates -> ratchet
                               │        -> commit | merge | push | pull request
                               │
@@ -128,8 +155,9 @@ ratchet = true                     # bh land refuses a bead that lowers it
 | `bh start NAME` | Prepare the bead's workdir, print its worker prompt. |
 | `bh land NAME` | Verify, then commit, merge, push or open a pull request. Safe to run again. |
 | `bh block NAME --note Q` | Park a bead on a question; the rest keeps going. |
-| `bh seed` | Create beads from the specs; adds new specs and dependencies. |
-| `bh file NAME ...` | Write a spec and seed it (follow-ups, self-filed work). |
+| `bh review [--wait]` | Open the review page; `--wait` returns when you send your review, and prints it. |
+| `bh seed` | Create beads from the accepted specs; adds new specs and dependencies. |
+| `bh file NAME ...` | Propose a bead (follow-ups, self-filed work). |
 | `bh scout` | What to file next. |
 | `bh measure [--record]` | Run the measures. |
 | `bh ship [--epic E]` | Push the base branch and open its pull request; with `land = "pr"`, list the beads' pull requests. |
@@ -143,7 +171,7 @@ subagents in parallel (Claude Code).
 
 | Path | What |
 | --- | --- |
-| `harness/` | Goes into a project (`./install.sh project DIR`): `bh`, `config.toml`, `CONTRACTS.md`, `GOAL.md`, `worker.md`, spec templates. |
+| `harness/` | Goes into a project (`./install.sh project DIR`): `bh`, the review page, `config.toml`, `CONTRACTS.md`, `GOAL.md`, `worker.md`, spec templates. |
 | `skills/beads-harness` | Start here: install on a machine, which skill to use when, the commands. |
 | `skills/beads-harness-bootstrap` | Set up a project. |
 | `skills/beads-harness-plan` | Decisions, landing, contracts, specs with proof, seeding. |
@@ -169,6 +197,11 @@ subagents in parallel (Claude Code).
 - A journal carries decisions between sessions, so a stopped run resumes.
 - Work that beads leave behind, and measures short of their target, become
   the next beads.
+
+## Tests
+
+`python3 -m unittest discover -s tests` runs the real `bh`, `bd` and git in
+throwaway projects.
 
 ## License
 

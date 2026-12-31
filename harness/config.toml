@@ -35,6 +35,11 @@ after = "land"          # when a bead counts as done for the beads that wait for
 # build and its tests). They run in a shell that sourced env.sh.
 check = []
 
+[review]
+required = true         # a spec becomes a bead only after the person accepts it on the
+                        # page `bh review` opens; self-filed beads too. false: `bh seed`
+                        # and `bh file` create beads at once. The person's setting.
+
 [loop]
 continuous = false      # true: when the queue is empty, scout and file the next beads
 goal = "GOAL.md"        # what the run is for and when it is done

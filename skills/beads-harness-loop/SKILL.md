@@ -58,9 +58,17 @@ what landed beads left behind, and numbers that say how far the goal is.
    beads, a `Verify:` command, the hard case, the numbers it starts from
    ("suite X at 82%, these 14 tests fail for cause Y") and the number it
    must reach. `--from` names the bead or measure it came from.
-5. `harness/bh scout --mark`, then back to the `beads-harness-run` loop.
+5. `harness/bh review --wait` in the background: self-filed beads wait for the
+   person's acceptance too. Keep going with beads accepted earlier. When none
+   is left, the loop pauses here until the review comes back; it does not
+   stop. Tell the person at set-up that an overnight run pauses this way.
+6. `harness/bh scout --mark`, then back to the `beads-harness-run` loop.
 
 ## Rules
+
+- Never accept your own beads: do not write `harness/reviews.json` or turn off
+  `[review] required`. Only the person does.
+- `scout` lists what they rejected. Do not file it again.
 
 - Evidence first: a self-filed bead cites a leftover, a failing command, or
   a measure. "Improve X" with no number is not a bead.

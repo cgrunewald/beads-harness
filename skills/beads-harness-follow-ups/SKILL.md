@@ -21,7 +21,7 @@ description: Use when a beads harness run leaves gaps, loose ends, or new asks (
 4. **Contracts first.** If a gap needs a schema or protocol change, make it
    yourself before filing, regenerate code, and say in each spec what
    changed.
-5. **File.** One command per bead; it writes the spec and seeds it:
+5. **File.** One command per bead; it writes the spec as a proposal:
 
    ```sh
    harness/bh file 31-store-retries --title "store: retry on conflict" \
@@ -36,5 +36,7 @@ description: Use when a beads harness run leaves gaps, loose ends, or new asks (
    To add a dependency to a seeded bead, add it to the spec's `Deps:` and
    run `harness/bh seed`.
 6. `harness/bh scout --mark` so the handled leftovers are not listed again.
-7. **Run** with `beads-harness-run`. Tell the person the list: fixed now,
+7. **Review.** `harness/bh review --wait` in the background: the person
+   accepts the beads, and it returns what they said.
+8. **Run** with `beads-harness-run`. Tell the person the list: fixed now,
    beaded, won't fix.

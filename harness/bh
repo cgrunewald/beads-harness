@@ -6,8 +6,10 @@
   bh verify NAME            ownership, the spec's Verify: commands, the gates
   bh land NAME              verify, then commit / merge / push / open a PR, as configured
   bh block NAME --note Q    park a bead on a question for the person (unblock: bh unblock)
-  bh seed                   create beads from the spec files (safe to run again)
-  bh file NAME --title ...  write a new spec and seed it (follow-ups, self-filed work)
+  bh review [--wait]        open the page where the person accepts proposed beads and
+                            follows progress and evidence; --wait returns their verdicts
+  bh seed                   create beads from the accepted specs (safe to run again)
+  bh file NAME --title ...  propose a new bead (follow-ups, self-filed work)
   bh scout                  what to file next: goal, measures, leftovers, budget
   bh measure [--record]     run the measures in config.toml
   bh ship [--epic E]        push the base branch and open its pull request
@@ -19,7 +21,7 @@
 Settings come from config.toml beside this file: [git], then [epic.<Epic>], then
 the spec's own headers (Base:, Land:, Isolation:). See config.toml for each key.
 """
-import argparse, datetime, json, os, pathlib, re, shlex, subprocess, sys
+import argparse, contextlib, datetime, hashlib, json, os, pathlib, re, shlex, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -50,6 +52,7 @@ DEFAULTS = {
         "pr": False, "into": "", "draft": False, "after": "land",
     },
     "gates": {"check": []},
+    "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
     "measure": {},
     "epic": {},
@@ -144,12 +147,124 @@ def bd(*args, check=True):
     return run(["bd", *args], cwd=ROOT, check=check, env=ENV).stdout.strip()
 
 
-def sh(cmd, cwd, bead=None):
-    """A Verify:, gate or measure command, in a shell that sourced env.sh."""
+def proof(kind, cmd, cwd, bead=None):
+    """Runs a Verify: or gate command in a shell that sourced env.sh, shows its
+    output, and records it in the current attempt. Returns its exit code."""
     env = dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(cwd), BH_BEAD=bead or "")
     envsh = HERE / "env.sh"
     script = (f". {shlex.quote(str(envsh))}\n" if envsh.exists() else "") + f"cd {shlex.quote(str(cwd))}\n{cmd}"
-    return subprocess.run(["bash", "-c", script], cwd=cwd, env=env)
+    entry = Attempt.check(kind, cmd)
+    begun, pos, tail = time.time(), 0, b""
+    # Through a file, not a pipe: a process the command leaves behind would
+    # keep a pipe open and hang the landing.
+    with tempfile.TemporaryFile() as f:
+        p = subprocess.Popen(["bash", "-c", script], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+        try:
+            while True:
+                try:
+                    p.wait(0.2)
+                except subprocess.TimeoutExpired:
+                    pass
+                done = p.returncode is not None
+                while True:
+                    chunk = os.pread(f.fileno(), 65536, pos)
+                    if not chunk:
+                        break
+                    pos += len(chunk)
+                    tail = (tail + chunk)[-KEEP_OUTPUT:]
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.flush()
+                if done:
+                    break
+        except BaseException:
+            p.kill()
+            raise
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", tail.decode("utf-8", "replace"))
+    entry.update(exit=p.returncode, seconds=round(time.time() - begun, 1), output=text, cut=max(0, pos - len(tail)))
+    Attempt.save()
+    return p.returncode
+
+
+# ---------------------------------------------------------------- evidence
+
+EVIDENCE = HERE / "evidence"   # what verify and land ran and saw; never committed
+KEEP_OUTPUT = 64 * 1024        # of each command's output, the end
+
+
+def evidence_dir(*parts):
+    d = EVIDENCE.joinpath(*parts)
+    if not d.is_dir():
+        exclude(f"/{REL}/evidence/")
+        d.mkdir(parents=True, exist_ok=True)
+        EVIDENCE.chmod(0o700)  # command output can hold secrets
+    return d
+
+
+def write_json(path, data):
+    """Replaces the file in one step, so a reader never sees half of it."""
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def now():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+class Attempt:
+    """One run of verify or land on a bead, saved after every step."""
+    data = path = None
+
+    @classmethod
+    def begin(cls, name, what, **facts):
+        cls.data = dict(what=what, at=now(), pid=os.getpid(), result="running", reason="", checks=[], **facts)
+        cls.path = evidence_dir(name) / f"{datetime.datetime.now():%Y%m%d-%H%M%S-%f}.json"
+        cls.save()
+
+    @classmethod
+    def save(cls):
+        if cls.data:
+            write_json(cls.path, cls.data)
+
+    @classmethod
+    def check(cls, kind, cmd, **result):
+        entry = dict(kind=kind, cmd=cmd, exit=None, seconds=None, output="", cut=0, at=now())
+        entry.update(result)
+        if cls.data:
+            cls.data["checks"].append(entry)
+            cls.save()
+        return entry
+
+    @classmethod
+    def note(cls, **facts):
+        if cls.data:
+            cls.data.update(facts)
+            cls.save()
+
+
+@contextlib.contextmanager
+def recorded_as(good, bad):
+    """Whatever way the block ends, the attempt says so."""
+    try:
+        yield
+    except SystemExit as e:
+        Attempt.note(result=bad if e.code else good, reason=e.code if isinstance(e.code, str) else "")
+        raise
+    except BaseException:
+        Attempt.note(result="stopped")
+        raise
+    Attempt.note(result=good)
+
+
+def commit_facts(cwd, since):
+    """The commit a bead landed as, and the lines it changed per file."""
+    files = []
+    for line in git("diff", "--numstat", "--no-renames", since, "HEAD", cwd=cwd, check=False).splitlines():
+        added, removed, path = line.split("\t", 2)
+        if not path.startswith(REL + "/"):
+            files.append({"path": path, "added": added, "removed": removed})
+    return {"commit": git("rev-parse", "HEAD", cwd=cwd), "files": files}
 
 
 # ---------------------------------------------------------------- specs and beads
@@ -160,7 +275,8 @@ NONE = {"", "none", "(none)", "-", "n/a"}
 class Spec:
     def __init__(self, path):
         self.path, self.name = path, path.stem
-        lines = path.read_text().splitlines()
+        self.text = path.read_text()
+        lines = self.text.splitlines()
         self.title = lines[0].lstrip("# ").strip() if lines else self.name
         self.body = "\n".join(lines[1:]).strip()
         self.head = {}
@@ -206,6 +322,42 @@ IDS_FILE = HERE / "ids.json"
 
 def load_ids():
     return json.loads(IDS_FILE.read_text()) if IDS_FILE.exists() else {}
+
+
+REVIEWS = HERE / "reviews.json"
+
+
+@contextlib.contextmanager
+def lock(name):
+    """One bh process at a time: the review page and the agents both write."""
+    import fcntl
+    with open(evidence_dir() / f".{name}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def load_reviews():
+    out = {"beads": {}, "sent": 0, "delivered": 0, "note": ""}
+    if REVIEWS.exists():
+        out.update(json.loads(REVIEWS.read_text()))
+    return out
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def verdict(spec, reviews):
+    """What the person said about this version of the spec: accepted, changes,
+    rejected, or proposed when they have not seen it as it is now."""
+    rec = reviews["beads"].get(spec.name)
+    return rec["state"] if rec and rec["hash"] == digest(spec.text) else "proposed"
+
+
+def proposals(sp=None, ids=None, reviews=None):
+    """Specs that are not beads yet, each with the person's verdict."""
+    sp, ids, reviews = sp or specs(), load_ids() if ids is None else ids, reviews or load_reviews()
+    return {n: verdict(s, reviews) for n, s in sp.items() if n not in ids}
 
 
 class Run:
@@ -290,7 +442,7 @@ def branch_of(cwd=None):
     return git("rev-parse", "--abbrev-ref", "HEAD", cwd=cwd)
 
 
-def settings(spec):
+def settings(spec, here=None):
     """Settings for one bead: [git], then its epic, then its own headers."""
     s = dict(CFG["git"])
     epic = CFG["epic"].get(spec.epic, {}) if spec.epic else {}
@@ -298,7 +450,7 @@ def settings(spec):
     for key in ("base", "land", "isolation", "after"):
         if spec.one(key):
             s[key] = spec.one(key)
-    here = branch_of()
+    here = here or branch_of()
     s["base"] = s["base"] or here
     if s["land"] not in ("commit", "push", "pr"):
         die(f"{spec.name}: land must be commit, push or pr, not {s['land']!r}")
@@ -348,7 +500,13 @@ def cmd_journal(a):
 # ---------------------------------------------------------------- seed, file
 
 def cmd_seed(a=None):
-    sp, ids = specs(), load_ids()
+    with lock("seed"):
+        seed()
+
+
+def seed():
+    sp, ids, reviews = specs(), load_ids(), load_reviews()
+    held, did = {}, False
     for s in sp.values():
         for d in s.deps:
             if d not in sp and d not in ids:
@@ -369,6 +527,16 @@ def cmd_seed(a=None):
     existing = None
     for name in order:
         s = sp[name]
+        if name not in ids and CFG["review"]["required"]:
+            state = verdict(s, reviews)
+            missing = [d for d in s.deps if d not in ids]
+            if state != "accepted":
+                held[name] = {"proposed": "not reviewed yet", "changes": "the person asked for changes",
+                              "rejected": "rejected"}[state]
+                continue
+            if missing:
+                held[name] = "accepted, but it waits for " + ", ".join(f"{d} ({held.get(d, 'not created')})" for d in missing)
+                continue
         if s.epic and f"epic:{s.epic}" not in ids:
             ids[f"epic:{s.epic}"] = bd("create", s.epic, "--silent", "--type", "epic", "--labels", f"{LABEL}-epic")
             IDS_FILE.write_text(json.dumps(ids, indent=2) + "\n")
@@ -378,8 +546,11 @@ def cmd_seed(a=None):
                 existing = {i["id"]: i for i in json.loads(bd("list", "--all", "--json", "--limit", "0") or "[]")}
             have = {d["depends_on_id"] for d in (existing.get(ids[name], {}).get("dependencies") or [])}
             for d in s.deps:
-                if ids[d] not in have:
+                if d not in ids:
+                    held[f"{name} -> {d}"] = f"the new dependency is added once {d} is a bead"
+                elif ids[d] not in have:
                     bd("dep", "add", ids[name], ids[d])
+                    did = True
                     print(f"{name}: now waits for {d}")
             continue
         args = ["create", s.title, "--silent", "--type", "task", "--labels", f"{LABEL},{name}",
@@ -397,7 +568,21 @@ def cmd_seed(a=None):
             args += ["--priority", s.one("priority")]
         ids[name] = bd(*args)
         IDS_FILE.write_text(json.dumps(ids, indent=2) + "\n")
+        did = True
         print(f"{name} {ids[name]}")
+    if any(v != "rejected" for v in held.values()):
+        print("not created:\n" + "\n".join(f"  {n}: {why}" for n, why in held.items()))
+        print(f"The person accepts beads on the review page: {REL}/bh review")
+        if not did:
+            sys.exit(1)
+
+
+def budget(r):
+    """Self-filed and open beads, proposals included."""
+    waiting = [n for n, v in proposals(r.specs, r.ids).items() if v != "rejected"]
+    filed = sum(1 for n in r.beads() if "self-filed" in r.labels(n)) + sum(1 for n in waiting if r.specs[n].one("filed") == "self")
+    open_ = sum(1 for n in r.beads() if r.issue(n)["status"] != "closed") + len(waiting)
+    return filed, open_
 
 
 def cmd_file(a):
@@ -407,8 +592,7 @@ def cmd_file(a):
     r = Run()
     loop = CFG["loop"]
     if not a.person:
-        filed = sum(1 for n in r.beads() if "self-filed" in r.labels(n))
-        open_ = sum(1 for n in r.beads() if r.issue(n)["status"] != "closed")
+        filed, open_ = budget(r)
         if filed >= loop["max_filed"]:
             die(f"the budget of {loop['max_filed']} self-filed beads is spent ([loop] max_filed). "
                 f"Stop and report to the person; they raise it or pass --person for their own asks.")
@@ -431,6 +615,10 @@ def cmd_file(a):
     head.append("Filed: " + ("person" if a.person else "self"))
     head += [f"Verify: `{v}`" for v in a.verify]
     path.write_text("\n".join(head) + "\n\n" + body.strip() + "\n")
+    if CFG["review"]["required"]:
+        journal(a.name, "proposed" + (f" from {a.source}" if a.source else ""), a.title)
+        print(f"{a.name} proposed. It becomes a bead when the person accepts it: {REL}/bh review")
+        return
     try:
         cmd_seed()
     except SystemExit:
@@ -451,9 +639,21 @@ def cmd_status(a=None):
     print(f"{CFG['project']}: {count('landed')}/{total} landed · {count('to-land')} to land · "
           f"{count('in-progress')} in progress · {count('ready')} ready · {count('waiting')} waiting · "
           f"{count('needs-you')} need the person")
-    unseeded = [n for n in r.specs if n not in r.ids]
-    if unseeded:
-        print(f"not seeded: {', '.join(unseeded)}  ({REL}/bh seed)")
+    reviews = load_reviews()
+    asked = proposals(r.specs, r.ids, reviews)
+    if not CFG["review"]["required"]:
+        if asked:
+            print(f"not seeded: {', '.join(asked)}  ({REL}/bh seed)")
+        asked = {}
+    of = lambda v: [n for n in asked if asked[n] == v]
+    if of("proposed"):
+        print(f"waiting for the person's review: {', '.join(of('proposed'))}  ({REL}/bh review)")
+    if of("accepted"):
+        print(f"accepted, not created yet: {', '.join(of('accepted'))}  ({REL}/bh seed)")
+    if of("changes"):
+        print("the person asked for changes (edit the spec, then ask for a review again):")
+        for n in of("changes"):
+            print(f"  {n}: {reviews['beads'][n]['comment']}")
 
     def section(key, title, hint=""):
         if not groups.get(key):
@@ -480,6 +680,8 @@ def cmd_status(a=None):
             print("\nnothing can start until the pull requests above merge.")
         elif count("waiting") or count("needs-you"):
             print("\nnothing can move without the person's answers.")
+        elif of("proposed") or of("changes") or of("accepted"):
+            print(f"\nevery accepted bead has landed; the rest waits for review: {REL}/bh review --wait")
         elif CFG["loop"]["continuous"]:
             print(f"\nthe queue is empty and the loop is continuous: {REL}/bh scout")
         else:
@@ -645,7 +847,7 @@ def cmd_ownership(a):
 def gates(cwd, name):
     for cmd in CFG["gates"]["check"]:
         print(f"== gate: {cmd}", flush=True)
-        if sh(cmd, cwd, name).returncode:
+        if proof("gate", cmd, cwd, name):
             print(f"bh: gate failed: {cmd}", file=sys.stderr)
             return False
     return True
@@ -655,6 +857,7 @@ def verify(r, name, s, also=(), with_gates=True):
     spec = r.spec(name)
     ok = True
     bad = outside(r, name, s, also)
+    Attempt.check("ownership", "", exit=1 if bad else 0, output="\n".join(bad))
     for p in bad:
         print(f"outside {name}'s paths: {p}")
     if bad:
@@ -665,7 +868,7 @@ def verify(r, name, s, also=(), with_gates=True):
         print(f"note: {name} has no Verify: commands; run its Prove: section by hand", file=sys.stderr)
     for cmd in spec.verify:
         print(f"== verify: {cmd}", flush=True)
-        if sh(cmd, s["workdir"], name).returncode:
+        if proof("verify", cmd, s["workdir"], name):
             print(f"bh: verify failed: {cmd}", file=sys.stderr)
             ok = False
     if ok and with_gates:
@@ -676,8 +879,10 @@ def verify(r, name, s, also=(), with_gates=True):
 def cmd_verify(a):
     r = Run()
     s = settings(r.spec(a.name))
-    if not verify(r, a.name, s, a.also):
-        sys.exit(1)
+    Attempt.begin(a.name, "verify", also=a.also)
+    with recorded_as("passed", "failed"):
+        if not verify(r, a.name, s, a.also):
+            sys.exit(1)
     print(f"verify {a.name}: ok")
 
 
@@ -747,6 +952,8 @@ def ratchet(cwd, name, accept):
         was = rec.get(n, {}).get("value")
         if now[n] is None or (was is not None and worse(CFG["measure"][n], now[n], was)):
             lost.append(f"{n}: {was} -> {now[n]}")
+        Attempt.check("measure", n, exit=1 if lost and lost[-1].startswith(f"{n}:") else 0,
+                      output=f"recorded {was}, now {now[n]}")
     if lost and not accept:
         print(f"bh: {name} makes a ratcheted measure worse ({'; '.join(lost)}). Fix it, or land with "
               f"--accept \"<reason>\" (the reason goes in the journal).", file=sys.stderr)
@@ -781,7 +988,7 @@ def stage_state(cwd):
     """The harness's own files ride along with the bead when this checkout has them."""
     if cwd != ROOT or git_ok("check-ignore", "-q", REL, cwd=cwd):
         return
-    stage([f"{REL}/{f}" for f in ("journal.md", "ids.json", "measures.json", "beads")], cwd)
+    stage([f"{REL}/{f}" for f in ("journal.md", "ids.json", "measures.json", "reviews.json", "beads")], cwd)
 
 
 def push(s, branch, cwd):
@@ -812,10 +1019,16 @@ def cmd_land(a):
     if r.landed(name) and not a.again:
         print(f"{name} has landed already (--again to repeat)"); return
     s = settings(spec)
+    if s["isolation"] != "shared" and not s["workdir"].exists():
+        die(f"{name}: no worktree at {s['workdir']}; `{REL}/bh start {name}` makes it")
+    Attempt.begin(name, "land", also=a.also, accept=a.accept or "", no_verify=a.no_verify, base=s["base"], land=s["land"])
+    with recorded_as("landed", "refused"):
+        land(a, r, name, spec, issue, s)
+
+
+def land(a, r, name, spec, issue, s):
     wd = s["workdir"]
     shared = s["isolation"] == "shared"
-    if not shared and not wd.exists():
-        die(f"{name}: no worktree at {wd}; `{REL}/bh start {name}` makes it")
     # Gates run on what will be on the base: here for a shared checkout or a
     # pull request, after the merge otherwise.
     if not a.no_verify and not verify(r, name, s, a.also, with_gates=shared or s["land"] == "pr"):
@@ -839,6 +1052,7 @@ def cmd_land(a):
             # Only this bead's paths: other workers' staged files stay out.
             git("commit", "-q", *msg, "--", *real, *([REL] if not git_ok("check-ignore", "-q", REL) else []))
             print(git("log", "--oneline", "-1"))
+            Attempt.note(**commit_facts(ROOT, "HEAD^1"))
     else:
         # Only the bead's own paths: files a Verify: run wrote elsewhere in the
         # worktree (build output, generated docs) stay out of the commit.
@@ -859,6 +1073,7 @@ def cmd_land(a):
             url = open_pr(s["branch"], s["base"], issue["title"], body, s["draft"], wd)
             bd("update", issue["id"], "--set-metadata", f"pr={url}")
             journal(name, "landed as a pull request", f"{url} {summary}")
+            Attempt.note(pr=url, **commit_facts(wd, git("merge-base", s["base"], "HEAD", cwd=wd)))
             print(url)
         else:
             base_dir = checkout_of(s["base"])
@@ -882,6 +1097,7 @@ def cmd_land(a):
             if not merged or not git_ok("diff", "--cached", "--quiet", cwd=base_dir):
                 git("commit", "-q", *msg, cwd=base_dir)
                 print(git("log", "--oneline", "-1", cwd=base_dir))
+                Attempt.note(**commit_facts(base_dir, "HEAD^1"))
     if s["land"] == "push":
         push(s, s["base"], ROOT if shared else checkout_of(s["base"]))
     bd("update", issue["id"], "--add-label", "landed")
@@ -1006,8 +1222,15 @@ def cmd_scout(a):
         for n in asks:
             notes = (r.issue(n).get("notes") or "").strip().splitlines()
             print(f"- {n}: {notes[-1] if notes else ''}")
-    filed = sum(1 for n in r.beads() if "self-filed" in r.labels(n))
-    open_ = sum(1 for n in r.beads() if r.issue(n)["status"] != "closed")
+    reviews = load_reviews()
+    seen = {n: v for n, v in proposals(r.specs, r.ids, reviews).items() if v != "accepted"}
+    if seen and CFG["review"]["required"]:
+        print("\n## Proposed already (do not file these again)\n")
+        for n, v in seen.items():
+            why = reviews["beads"][n]["comment"] if v != "proposed" else ""
+            print(f"- {n} ({r.specs[n].title}): " + {"proposed": "waits for the person's review",
+                  "changes": "the person asked for changes", "rejected": "rejected"}[v] + (f": {why}" if why else ""))
+    filed, open_ = budget(r)
     print(f"\n## Budget\n\nself-filed {filed}/{loop['max_filed']} · open {open_}/{loop['max_open']} · "
           f"continuous = {str(loop['continuous']).lower()}")
     print(f"\n## Then\n\nFor each item: fix it now (a few lines), file a bead (`{REL}/bh file NAME --from SOURCE ...`), "
@@ -1025,6 +1248,63 @@ def cmd_config(a):
         print(f"owns: {', '.join(spec.owns) or '(nothing)'}\nverify: {spec.verify or '(none)'}")
         return
     print(json.dumps(CFG, indent=2))
+
+
+def check_specs(sp, ids, done):
+    """What is wrong with the specs: (problem or note, the beads it is about, text)."""
+    here, reviews, out, closure = branch_of(), load_reviews(), [], {}
+    problem = lambda names, text: out.append(("problem", names, text))
+    note = lambda names, text: out.append(("note", names, text))
+
+    def reach(n, trail=()):
+        if n in trail:
+            return set()  # a cycle; reported below
+        if n not in closure:
+            got = set()
+            for d in sp[n].deps if n in sp else []:
+                got |= {d} | reach(d, trail + (n,))
+            closure[n] = got
+        return closure[n]
+
+    live = {n: s for n, s in sp.items() if n in ids or verdict(s, reviews) != "rejected"}
+    for s in live.values():
+        if not s.owns:
+            problem([s.name], f"{s.name}: no Owns: paths")
+        if not s.verify:
+            note([s.name], f"{s.name}: no Verify: command, so `bh land` cannot re-run its proof")
+        if s.name in reach(s.name):
+            problem([s.name], f"{s.name}: its dependencies lead back to itself")
+        for d in s.deps:
+            if d not in sp:
+                problem([s.name], f"{s.name}: Deps names {d}, which has no spec")
+            elif d not in live:
+                problem([s.name], f"{s.name}: waits for {d}, which is rejected")
+        if s.epic and s.epic not in CFG["epic"]:
+            note([s.name], f"{s.name}: Epic {s.epic} has no [epic.{s.epic}] in config.toml, so it uses [git]")
+        try:
+            mine = settings(s, here)
+            for d in s.deps:
+                theirs = settings(sp[d], here) if d in sp else mine
+                if theirs["base"] != mine["base"] and theirs["land"] != "pr":
+                    problem([s.name], f"{s.name} works against {mine['base']} but waits for {d}, which lands on "
+                                      f"{theirs['base']}: its code will not be there. Give them one base or one Epic.")
+        except SystemExit as e:
+            problem([s.name], str(e).replace("bh: ", ""))
+    names = [n for n in live if n not in done]
+    for i, x in enumerate(names):
+        for y in names[i + 1:]:
+            if x in reach(y) or y in reach(x):
+                continue
+            both = [o for o in sp[x].owns if sp[y].owned(o)] + [o for o in sp[y].owns if sp[x].owned(o)]
+            if both:
+                problem([x, y], f"{x} and {y} can run at the same time and both own {both[0]}")
+    return out
+
+
+def cmd_review(a):
+    sys.dont_write_bytecode = True  # no __pycache__ in the project
+    import review
+    review.main(sys.modules[__name__], a)
 
 
 def cmd_doctor(a):
@@ -1049,49 +1329,18 @@ def cmd_doctor(a):
         e.get("land") == "pr" or e.get("pr") for e in CFG["epic"].values()) or any(s.one("land") == "pr" for s in sp.values())
     if needs_gh and run(["gh", "auth", "status"], check=False).returncode:
         problems.append("pull requests are configured but `gh auth status` fails")
-    closure = {}
-
-    def reach(n):
-        if n not in closure:
-            closure[n] = set()
-            for d in sp[n].deps if n in sp else []:
-                closure[n] |= {d} | reach(d)
-        return closure[n]
-
-    for s in sp.values():
-        if not s.owns:
-            problems.append(f"{s.name}: no Owns: paths")
-        if not s.verify:
-            notes.append(f"{s.name}: no Verify: command, so `bh land` cannot re-run its proof")
-        for d in s.deps:
-            if d not in sp:
-                problems.append(f"{s.name}: Deps names {d}, which has no spec")
-        if s.epic and s.epic not in CFG["epic"]:
-            notes.append(f"{s.name}: Epic {s.epic} has no [epic.{s.epic}] in config.toml, so it uses [git]")
-        if s.name not in ids:
-            notes.append(f"{s.name}: not seeded")
-        try:
-            mine = settings(s)
-            for d in s.deps:
-                theirs = settings(sp[d]) if d in sp else mine
-                if theirs["base"] != mine["base"] and theirs["land"] != "pr":
-                    problems.append(f"{s.name} works against {mine['base']} but waits for {d}, which lands on "
-                                    f"{theirs['base']}: its code will not be there. Give them one base or one Epic.")
-        except SystemExit as e:
-            problems.append(str(e).replace("bh: ", ""))
     try:
         r = Run() if ids else None
         done = {n for n in r.beads() if r.landed(n)} if r else set()
     except SystemExit:
         done = set()
-    names = [n for n in sp if n not in done]
-    for i, x in enumerate(names):
-        for y in names[i + 1:]:
-            if x in reach(y) or y in reach(x):
-                continue
-            both = [o for o in sp[x].owns if sp[y].owned(o)] + [o for o in sp[y].owns if sp[x].owned(o)]
-            if both:
-                problems.append(f"{x} and {y} can run at the same time and both own {both[0]}")
+    found = check_specs(sp, ids, done)
+    problems += [text for kind, _, text in found if kind == "problem"]
+    notes += [text for kind, _, text in found if kind == "note"]
+    for n, v in proposals(sp, ids).items():
+        notes.append(f"{n}: " + ("not seeded" if not CFG["review"]["required"] else
+                     {"proposed": "waits for review", "changes": "the person asked for changes", "rejected": "rejected",
+                      "accepted": "accepted, not created yet"}[v]))
     home = pathlib.Path(os.environ.get("BEADS_HARNESS_HOME") or pathlib.Path.home() / ".beads-harness")
     newest = home / "harness" / "bh"
     if newest.exists() and newest.resolve() != pathlib.Path(__file__).resolve() \
@@ -1139,6 +1388,12 @@ def main():
     add("status", cmd_status)
     add("next", cmd_status)
     add("seed", cmd_seed)
+    add("review", cmd_review,
+        (["--wait"], {"action": "store_true", "help": "return when the person sends their review, and print it"}),
+        (["--no-open"], {"action": "store_true", "help": "print the address, do not open a browser"}),
+        (["--stop"], {"action": "store_true", "help": "stop the page's server"}),
+        (["--port"], {"type": int, "default": 0}),
+        (["--serve"], {"action": "store_true", "help": argparse.SUPPRESS}))
     add("start", cmd_start, NAME)
     add("verify", cmd_verify, NAME, ALSO)
     add("ownership", cmd_ownership, NAME)
