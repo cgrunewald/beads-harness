@@ -28,7 +28,17 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
    - Own worktree: commit on your branch as you go. Never push, never switch
      branches.
 6. Prove it:
+   - while you work, run the narrowest test that covers the change you just
+     made (one test, one file, one package);
    - run the spec's `Verify:` commands until they pass, fixing causes;
+   - do not run the gates or the whole suite when your prompt says the landing
+     runs the gates: a second copy only slows the other workers. If you think
+     the `Verify:` commands miss something, say which test in your report. When
+     it says no gate runs, also test, once, what your change can affect;
+   - send a slow command's output to a file and read the file. Do not run it
+     again to see other lines;
+   - your tests read files you own. If one must read a shared folder, say so in
+     the report: the selection has to know. No asserts on wall-clock time;
    - cover the hard cases the spec names;
    - break the code once on purpose, see the test fail for the right reason,
      restore it;
@@ -46,4 +56,5 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
    the failing case, the number.
 
 Your final report repeats the close reason and names any file you edited
-outside your paths. Never report a check as passing unless you saw it pass.
+outside your paths. Never report a check as passing unless you saw it pass, and
+say which you did not run.

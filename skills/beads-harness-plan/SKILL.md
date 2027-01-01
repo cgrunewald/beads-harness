@@ -30,12 +30,35 @@ lists every key; check the result with `harness/bh config NAME`:
   (`pr = true`, `into`);
 - whether part of the work is an epic on its own feature branch
   (`[epic.<name>]`, and `Epic: <name>` in those specs);
-- whole-build commands that must pass before any bead lands
-  (`[gates] check`), and the commit trailer the project uses.
+- what must pass before any bead lands (`[gates] check`) and what runs beside
+  the landings (`[gates] full`): section 2a; and the commit trailer the
+  project uses.
 
 Use `isolation = "worktree"` when workers would fight over one checkout:
 a build directory with a lock, generated files, tests that need a clean
 tree. Then every bead gets its own worktree and branch.
+
+## 2a. Settle what is tested when
+
+Time the whole suite once, build and run apart. Every landing pays for
+`[gates] check`, and landings are serial: a 30 minute gate is at most two
+landings an hour, however many workers there are.
+
+- Under about 5 minutes: the whole suite is the gate. Put it in `check`, leave
+  `full` empty, and stop here.
+- Longer: `check` is lint, build and the tests of the packages a bead can
+  affect; the whole suite goes in `full`. Load the `relevant-tests` skill for
+  the selection (it has a script, and a check for test inputs that nobody
+  declared, which belongs in the gate too) and try it on a few past commits
+  before you trust it. Never narrow `check` while `full` is empty: then nothing runs
+  the rest.
+- Set `timeout` to about three times the slowest healthy check, so that a hang
+  is a failure and not a quiet hour.
+- `reuse = true` when workers have worktrees: a check that passed on exactly
+  the same content is not repeated. The price: a pass that a worker got with
+  `bh verify` counts at landing.
+
+Tell the person which tests no landing runs, and when they do run.
 
 ## 3. Write `harness/CONTRACTS.md`
 
@@ -53,6 +76,9 @@ Fill the template:
 
 ## 4. Write the specs
 
+Test time is decided here: a bead whose proof is "run everything" makes its
+worker and its landing run everything, and the other beads wait.
+
 One file per bead in `harness/beads/NN-name.md`, from the templates. Number
 them so every dependency sorts before the beads that need it.
 
@@ -68,7 +94,16 @@ them so every dependency sorts before the beads that need it.
      dependencies mean wider waves.
    - `Verify:` the exact command that proves it, one per line. `bh land`
      re-runs these, so they must exit non-zero on failure and run from the
-     repo root.
+     repo root. Name this bead's own tests (a package, a file, a filter),
+     aim for under two minutes with a warm build, and never repeat a gate:
+     `bh doctor` notes a `Verify:` that is one.
+   - Its test inputs. Tests read files the bead owns. A folder that several
+     beads add to (samples, fixtures, snapshots) is a hidden dependency: a
+     sample one bead adds fails another bead's test. Give each bead its own,
+     or declare who reads the folder, and let one bead own the sweep over
+     all of it.
+   - An expensive sweep (every sample, every size, a full render) goes in
+     `full`, with one small representative in the bead's `Verify:`.
    - What to build, with pointers to the code to port or copy ("port
      `x/y.go`"), the exact names it exports, and its limits and error codes.
    - **Prove:** the exact commands, the hard cases (concurrency, conflicts,
@@ -79,6 +114,10 @@ them so every dependency sorts before the beads that need it.
    control that breaks the core guarantee and must make the demo fail.
 5. A UX pass bead after integration when there is a UI: drive every flow as
    each role in a headless browser, fix what is off, fresh screenshots.
+
+Split along package seams, so that a bead's tests build and run without the
+rest. If most beads touch one package that everything builds on, every landing
+tests everything: put an interface there in wave 1 and the work behind it.
 
 Size: a bead is one worker's focused session, one package or one UI area.
 Split a bead that owns more than two packages or more than one layer.

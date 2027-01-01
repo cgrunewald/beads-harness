@@ -18,6 +18,7 @@ One command does everything: `harness/bh` (`harness/bh --help`).
 | `journal.md` | Written by `bh`: what started, landed, was filed or blocked. Read its tail at the start of a session. |
 | `ids.json`, `measures.json` | Written by `bh`: bead ids, recorded measures. |
 | `review.py`, `review.html` | The page `bh review` opens. |
+| `full.json` | Written by `bh full`: the last commit the whole suite was green on, and a red run since. |
 | `reviews.json` | The person's verdict on each spec. Only the review page writes it. |
 | `evidence/` | What `bh verify` and `bh land` ran and saw. Not in git. |
 
@@ -36,7 +37,9 @@ the agent. The same page shows progress and evidence.
    the spec's `Verify:` commands and the gates, then commits, merges, pushes
    or opens a pull request as `config.toml` says. A bead counts for its
    dependents only once it has landed.
-4. Queue empty: `harness/bh scout`, file the next beads with `harness/bh file`,
+4. When `bh status` says the whole suite is due: `harness/bh full` in the
+   background. If it is red, nothing else lands until that is fixed.
+5. Queue empty: `harness/bh scout`, file the next beads with `harness/bh file`,
    or `harness/bh ship` when the goal is met.
 
 ## Where beads land
@@ -56,6 +59,9 @@ Rules that keep it reliable:
 
 - Wave 1 is an interface bead (compiling seams) and a walking skeleton.
 - Every spec has a `Verify:` command and says how to prove the hard case.
+- A landing tests what the bead can affect (`[gates] check`); the whole suite
+  (`[gates] full`) runs beside the landings. `harness/bh times` shows where the
+  checks' time went.
 - Shared files (manifests, lockfiles, schemas) belong to the orchestrator.
 - Settle product decisions before wave 1; park later ones with `bh block`.
 - Never chain commit, merge and push by hand: `bh land` stops at the first

@@ -29,6 +29,10 @@ Each bead owns the paths in its `Owns:` line. Edit only those. Read anything.
 - <Language skills to load, test command, lint command.>
 - Tests prove behavior that matters (conflicts, limits, authorization), not
   every getter. Hand-written fakes, no mocking libraries.
+- <What a test may read outside its own package, and where that is declared
+  (shared samples, snapshots, generated code). Nothing else.>
+- Tests assert no wall-clock time: workers share the machine. <The timeout for
+  one test; the tag for slow ones.>
 - Do not push, add dependencies, or run commands that rewrite shared
   manifests. Ask in a bead note. Your worker prompt says whether you commit.
 - Never write outside the repository (nothing under the home directory).

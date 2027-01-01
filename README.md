@@ -124,6 +124,40 @@ A bead whose base is not the checked-out branch, or that lands as a pull
 request, gets its own worktree under `.worktrees/` automatically.
 `harness/bh config NAME` prints what a bead resolves to.
 
+## Which tests run when
+
+The checks of a bead are paid for at every landing, and landings wait for each
+other. So a run has two sets:
+
+| Set | When | Holds |
+| --- | --- | --- |
+| the spec's `Verify:` | the worker, then the landing | the tests that prove this bead, by name |
+| `[gates] check` | every landing, on the merged base | lint, build, the tests of the packages the bead can affect |
+| `[gates] full` | `bh full`, in its own worktree, beside the landings | everything |
+
+With `full` empty, which is the default, `check` is the only gate: keep the
+whole suite there while it takes a few minutes. When you move it, `bh` does
+not let it be forgotten. `bh status` says how many commits landed since it was
+green and when it is due. Once it is red, nothing lands until the orchestrator
+has fixed or reverted the cause, which `bh full --bisect` finds. `bh ship`
+wants it green on the code it ships.
+
+```toml
+[gates]
+check = ["make lint", "tools/affected.py inputs", "tools/affected.py run -- cargo test {cargo}"]
+full = ["make check"]
+full_every = 10
+timeout = 40      # minutes until a check that hangs has failed
+reuse = true      # do not repeat a check that passed on exactly this content
+```
+
+Checks get `$BH_CHANGED` (a file listing the paths the bead changed) and
+`$BH_BASE`. The `relevant-tests` skill in
+[cgrunewald/skills](https://github.com/cgrunewald/skills) has a script that
+turns them into packages for cargo, go and npm or pnpm workspaces, and says how
+to design tests that can be selected. `harness/bh times` shows which checks
+take the time.
+
 ## The self-filing loop
 
 With `[loop] continuous = true` the run does not end when the first plan
@@ -160,6 +194,8 @@ ratchet = true                     # bh land refuses a bead that lowers it
 | `bh file NAME ...` | Propose a bead (follow-ups, self-filed work). |
 | `bh scout` | What to file next. |
 | `bh measure [--record]` | Run the measures. |
+| `bh full [--bisect]` | Run the whole suite on the base branch in its own worktree; find the commit that turned it red. |
+| `bh times` | Where the checks' time went, by command. |
 | `bh ship [--epic E]` | Push the base branch and open its pull request; with `land = "pr"`, list the beads' pull requests. |
 | `bh config [NAME]`, `bh doctor`, `bh journal` | Settings, checks, the run's log. |
 
@@ -192,6 +228,9 @@ subagents in parallel (Claude Code).
 - Product decisions that cross beads are settled before wave 1.
 - Every bead's proof is re-run by `bh land`, not trusted, and a bead counts
   for its dependents only after it lands.
+- A landing runs the tests its change can affect; the whole suite runs beside
+  it, with an owner and a rule for red. Two beads can each pass and fail
+  together, so neither replaces the other.
 - Landing is one command that stops at the first failure; nobody chains
   commit, merge and push by hand.
 - A journal carries decisions between sessions, so a stopped run resumes.
@@ -201,7 +240,7 @@ subagents in parallel (Claude Code).
 ## Tests
 
 `python3 -m unittest discover -s tests` runs the real `bh`, `bd` and git in
-throwaway projects.
+throwaway projects. For one part: `-p test_gates.py` or `-p test_review.py`.
 
 ## License
 
