@@ -46,11 +46,14 @@ landings an hour, however many workers there are.
 
 - Under about 5 minutes: the whole suite is the gate. Put it in `check`, leave
   `full` empty, and stop here.
-- Longer: `check` is lint, build and the tests of the packages a bead can
-  affect; the whole suite goes in `full`. Load the `relevant-tests` skill for
-  the selection (it has a script, and a check for test inputs that nobody
-  declared, which belongs in the gate too) and try it on a few past commits
-  before you trust it. Never narrow `check` while `full` is empty: then nothing runs
+- Longer: first look at the tests. A few large ones usually hold most of the
+  time: file a bead that splits them or makes them cheaper.
+- Still longer: `check` is lint, build and the tests of the packages a bead can
+  affect, each language with its own selection (`cargo ... -p`, Go's cache,
+  `turbo --affected`, `vitest --changed`), and only the languages the bead
+  touches; the whole suite goes in `full`. The `relevant-tests` skill has the
+  commands, and a script for what those tools miss. Try the selection on a few
+  past commits before you trust it. Never narrow `check` while `full` is empty: then nothing runs
   the rest.
 - Set `timeout` to about three times the slowest healthy check, so that a hang
   is a failure and not a quiet hour.
