@@ -101,6 +101,7 @@ What you do when a command refuses:
 | `outside NAME's paths: F` | Accept the file with `land NAME --also F`, or move the change to the bead that owns it. |
 | `verify failed` / `gate failed` | Send the output to the worker. Never weaken the command. |
 | `conflicts in:` | In the worktree it names: merge the base, resolve, re-run the proof, land again. |
+| `the whole suite is red` | Find the cause (`harness/bh full --bisect`), fix or revert it, land that with `--while-red "<why>"`, then `harness/bh full`. |
 | `makes a ratcheted measure worse` | Fix it, or `land NAME --accept "<reason>"` when the loss is intended. |
 | `works against B but this checkout is on A` | Set `isolation = "auto"` or `"worktree"`, or switch the checkout to B. |
 | `not created:` ... `not reviewed yet` on `seed` | The person accepts specs on the review page: `harness/bh review --wait`. Never accept for them. |
@@ -129,6 +130,7 @@ this before starting workers; do not decide it bead by bead in prose.
 | "...and a PR for the epic when it's done" | add `pr = true`, `into = "main"` to `[epic.y]`; then `harness/bh ship --epic y` |
 | "workers keep stepping on each other" | `[git]` `isolation = "worktree"` |
 | "run the full test suite before anything lands" | `[gates]` `check = ["make test"]` |
+| "the tests take too long per bead" / "only run what the change affects" | `[gates]` `check` = lint, build and the affected tests, `full = ["make test"]` (`beads-harness-plan` 2a, `relevant-tests` skill) |
 | "add our commit trailer" | `[git]` `trailer = "Co-Authored-By: ..."` |
 | "keep going until X" / "don't stop" | `[loop]` `continuous = true`, then `beads-harness-loop` |
 | "never let the pass rate drop" | `[measure.<name>]` with `ratchet = true` (`beads-harness-loop`) |
@@ -169,7 +171,10 @@ All keys:
 | `[git] pr`, `into`, `draft` | bool, branch, bool | `bh ship` opens one pull request from base into `into` (default: the remote's default branch). Not a draft unless `draft = true`. |
 | `[git] remote`, `branch`, `trailer` | | Remote name; bead branch name (`bead/{name}`); last line of each commit. |
 | `[epic.<name>]` | `base`, `from`, `land`, `pr`, `into`, `isolation` | The same keys for specs with `Epic: <name>`. `from`: what a new base branch is cut from. |
-| `[gates] check` | list of commands | Must pass on the base branch, with the bead merged, before it lands. |
+| `[gates] check` | list of commands | Must pass on the base branch, with the bead merged, before it lands. Gets `$BH_CHANGED` and `$BH_BASE`. |
+| `[gates] full`, `full_every` | list of commands, number | The whole suite, run by `bh full` beside the landings; due after that many commits. Once red, nothing lands until it is fixed. Empty: there is none. |
+| `[gates] reuse` | `false`, `true` | Do not repeat a check that passed here in the last day on exactly the same content. |
+| `[gates] timeout` | minutes, `0` | Stop a check after this long; it has failed. `0`: never. |
 | `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |
 | `[loop]` | `continuous`, `max_filed`, `max_open`, `goal` | The self-filing loop and its budget. |
 | `[measure.<name>]` | `cmd`, `better`, `target`, `ratchet` | A number the run tracks; with `ratchet`, landings may not make it worse. |
@@ -213,6 +218,8 @@ Run `source harness/env.sh` first in every shell.
 | `harness/bh seed` | Create beads from the accepted specs in `harness/beads/`. Adds new dependencies. |
 | `harness/bh file NAME ...` | Propose a new bead: write its spec. |
 | `harness/bh scout` | What to file next: goal, measures, what beads left behind, budget. |
+| `harness/bh full [--bisect]` | The whole suite on the base branch, in its own worktree. Run it in the background when it is due. `--bisect [--cmd TEST]` finds the commit that turned it red. |
+| `harness/bh times` | Where the checks' time went, by command. |
 | `harness/bh ship` | Push the base branch and open its pull request. When every bead went out as its own pull request (`land = "pr"`), it lists them with their state instead and pushes nothing. |
 | `harness/bh config [NAME]` | Settings in effect; for one bead: its branch, landing, workdir. |
 | `harness/bh doctor` | Check the setup and the specs. Also notes when the project's `harness/bh` is behind the installed one (`~/.beads-harness/install.sh project .` updates it). |
@@ -232,6 +239,8 @@ Run `source harness/env.sh` first in every shell.
    on it.
 6. One commit per bead, made by `harness/bh land`. A bead counts for its
    dependents only after it has landed.
-7. A spec becomes a bead only when the person accepts it.
-8. Where the work goes (branch, push, pull request) is written in
+7. A landing runs the tests the bead can affect; the whole suite runs beside
+   the landings, and its red stops them.
+8. A spec becomes a bead only when the person accepts it.
+9. Where the work goes (branch, push, pull request) is written in
    `harness/config.toml`, not decided bead by bead.

@@ -40,13 +40,43 @@ If `harness/bh` is missing, the project has an older harness: update it with
    `harness/bh land NAME`. A bead counts for its dependents only when it has
    landed, so land promptly.
 4. After each landing, start what it made ready. Do not wait for the wave.
-5. After each wave, tell the person: the first line of `harness/bh status`,
+5. When `harness/bh status` or a landing says the whole suite is due, run
+   `harness/bh full` in the background and keep landing meanwhile. See "The
+   whole suite".
+6. After each wave, tell the person: the first line of `harness/bh status`,
    then one short table of what landed, what you re-ran, what started, and
    any question waiting for them.
 
 Never commit, merge, or push a bead by hand, and never chain those steps in
 one shell line: `harness/bh land` stops at the first failure and is safe to
 run again.
+
+## The whole suite
+
+Only when `[gates] full` is set. It runs on the base branch in its own
+worktree, so it needs no quiet moment. That worktree must be able to run it
+from a clean checkout; the first run builds everything, later ones reuse its
+build cache. You own it, not a worker:
+
+- **Green:** nothing to do.
+- **Red:** landings stop; `bh land` refuses them. Running workers go on.
+  1. `harness/bh full --bisect --cmd "<the failing test alone>"`. The narrow
+     command makes each step minutes, not an hour.
+  2. If it names a commit, give the failure to that bead's worker, or revert
+     the commit when a fix takes longer than a few minutes. Two beads that
+     each passed can fail together; the one named landed second and need not
+     be the one that is wrong.
+  3. If the test passes when repeated, its fault is load, time or order. File
+     it as a bead; do not rerun until it is green and call that a pass.
+  4. Ask why the landing did not run that test. An input nobody declared goes
+     in the selection now, or it happens again.
+  5. Land the fix with `--while-red "<why>"`, then `harness/bh full`.
+- Report it as it is: "green at <commit>, N commits since", never "all tests
+  pass" when only the selected ones ran.
+
+If landings queue up or workers wait for the machine, run `harness/bh times`
+first. Then shorten the check at the top of the list (`relevant-tests` skill);
+adding workers makes it worse. Never skip, loosen or delete a test for time.
 
 ## Keep moving
 
@@ -96,7 +126,8 @@ that touch it, make the change across the code yourself in one pass, update
 
 ## Ending
 
-1. Every bead landed; `harness/check` (or the gates) passes; the demo passes
+1. Every bead landed; `harness/bh full` is green on the last commit (without
+   `[gates] full`: `harness/check` or the gates pass); the demo passes
    and its negative control fails as expected.
 2. Every process and browser you or a worker started is stopped. Check with
    `ps`; stop by PID.

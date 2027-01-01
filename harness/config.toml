@@ -31,9 +31,24 @@ after = "land"          # when a bead counts as done for the beads that wait for
                         #          the next bead starts from the merged base
 
 [gates]
-# Commands that must pass on the base branch before any bead lands (the whole
-# build and its tests). They run in a shell that sourced env.sh.
-check = []
+# Two sets of checks. `check` stands between every bead and the base branch, so
+# its time is added to every landing, and landings wait for each other. `full`
+# is the whole suite, which runs beside the landings and not in them.
+# Commands run in a shell that sourced env.sh, with $BH_CHANGED (a file with the
+# paths this bead changed, one per line) and $BH_BASE (the commit to compare with).
+check = []              # must pass on the base branch, with the bead merged, before it lands.
+                        # While the whole suite takes a few minutes, put it here and leave
+                        # `full` empty. After that: lint, build, and the tests of the packages
+                        # the change can affect, and the whole suite in `full`.
+full = []               # `bh full` runs these on the base branch in its own worktree. Once it
+                        # is red, nothing lands until it is fixed, and `bh ship` wants it green.
+                        # [] = there is none, and nothing runs what `check` leaves out.
+full_every = 10         # `bh status` and `bh land` say it is due after this many commits
+reuse = false           # true: a check that passed here in the last day on exactly the same
+                        # content is not run again (Verify: then gate, a repeated landing).
+                        # Content is what git sees: not ignored files, not the machine.
+                        # A pass from `bh verify` counts, whoever ran it.
+timeout = 0             # minutes until a check is stopped and has failed. 0 = never
 
 [review]
 required = true         # a spec becomes a bead only after the person accepts it on the

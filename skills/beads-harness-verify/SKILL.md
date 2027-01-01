@@ -37,4 +37,6 @@ A worker's report is a claim. Check it before anything depends on it.
    in `harness/bh scout`. Handle it with `beads-harness-follow-ups` at the
    next quiet moment, not now.
 
-`harness/bh verify NAME` runs the checks without landing.
+`harness/bh verify NAME` runs the checks without landing. Do not run it just
+before `land`, and do not run the gates by hand first: `land` runs them anyway.
+It refuses while the whole suite is red (`beads-harness-run`, "The whole suite").

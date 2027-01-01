@@ -8,7 +8,8 @@ each user journey through the real client and exit non-zero on failure.
 Add a negative control flag that breaks the guarantee the design depends on
 (for example: make the storage fake ignore conditional writes) and confirm
 the demo then fails for the expected reason. Write `harness/check`: build,
-lint, all tests, frontend checks, the demo.
+lint, all tests, frontend checks, the demo. When it takes
+more than a few minutes, the orchestrator puts it in `[gates] full` too.
 
 Prove: `harness/check` passes; the demo passes normally and with the race
 detector; the negative control fails for the expected reason. Report the

@@ -12,6 +12,9 @@
   bh file NAME --title ...  propose a new bead (follow-ups, self-filed work)
   bh scout                  what to file next: goal, measures, leftovers, budget
   bh measure [--record]     run the measures in config.toml
+  bh full [--bisect]        the whole suite ([gates] full) on the base branch, in its own
+                            worktree; --bisect finds the commit that turned it red
+  bh times                  where the checks' time went, by command, from the evidence
   bh ship [--epic E]        push the base branch and open its pull request
   bh journal [N | add TXT]  the run's log
   bh config [NAME]          the settings in effect, for the run or for one bead
@@ -21,7 +24,7 @@
 Settings come from config.toml beside this file: [git], then [epic.<Epic>], then
 the spec's own headers (Base:, Land:, Isolation:). See config.toml for each key.
 """
-import argparse, contextlib, datetime, hashlib, json, os, pathlib, re, shlex, subprocess, sys, tempfile, time
+import argparse, contextlib, datetime, hashlib, json, os, pathlib, re, shlex, shutil, signal, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -51,7 +54,7 @@ DEFAULTS = {
         "branch": "bead/{name}", "worktrees": ".worktrees", "trailer": "",
         "pr": False, "into": "", "draft": False, "after": "land",
     },
-    "gates": {"check": []},
+    "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
     "measure": {},
@@ -150,7 +153,15 @@ def bd(*args, check=True):
 def proof(kind, cmd, cwd, bead=None):
     """Runs a Verify: or gate command in a shell that sourced env.sh, shows its
     output, and records it in the current attempt. Returns its exit code."""
-    env = dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(cwd), BH_BEAD=bead or "")
+    env = dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(cwd), BH_BEAD=bead or "", **CHANGE)
+    limit = CFG["gates"]["timeout"] * 60
+    key = pass_key(cmd, cwd)
+    before = load_passes().get(key) if key else None
+    if before:
+        note = f"passed on exactly this content at {before['at']} ({before['seconds']}s); not run again ([gates] reuse)"
+        print(note, flush=True)
+        Attempt.check(kind, cmd, exit=0, seconds=0, output=note, reused=before["at"])
+        return 0
     envsh = HERE / "env.sh"
     script = (f". {shlex.quote(str(envsh))}\n" if envsh.exists() else "") + f"cd {shlex.quote(str(cwd))}\n{cmd}"
     entry = Attempt.check(kind, cmd)
@@ -158,13 +169,18 @@ def proof(kind, cmd, cwd, bead=None):
     # Through a file, not a pipe: a process the command leaves behind would
     # keep a pipe open and hang the landing.
     with tempfile.TemporaryFile() as f:
-        p = subprocess.Popen(["bash", "-c", script], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(["bash", "-c", script], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT,
+                             start_new_session=bool(limit))
+        late = False
         try:
             while True:
                 try:
                     p.wait(0.2)
                 except subprocess.TimeoutExpired:
                     pass
+                if limit and not late and p.returncode is None and time.time() - begun > limit:
+                    late = True
+                    stop_group(p)
                 done = p.returncode is not None
                 while True:
                     chunk = os.pread(f.fileno(), 65536, pos)
@@ -177,12 +193,83 @@ def proof(kind, cmd, cwd, bead=None):
                 if done:
                     break
         except BaseException:
-            p.kill()
+            stop_group(p) if limit else p.kill()
             raise
+    code = 124 if late else p.returncode
+    if late:
+        note = f"\nbh: stopped after {CFG['gates']['timeout']:g} minutes ([gates] timeout). It did not finish, so it did not pass.\n"
+        print(note, flush=True)
+        tail += note.encode()
     text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", tail.decode("utf-8", "replace"))
-    entry.update(exit=p.returncode, seconds=round(time.time() - begun, 1), output=text, cut=max(0, pos - len(tail)))
+    entry.update(exit=code, seconds=round(time.time() - begun, 1), output=text, cut=max(0, pos - len(tail)))
     Attempt.save()
-    return p.returncode
+    # Only when the content is still what it was: another worker's edit during
+    # the run, or a command that writes files, leaves nothing to reuse.
+    if key and code == 0 and pass_key(cmd, cwd) == key:
+        with lock("passes"):
+            write_json(evidence_dir() / "passes.json", {**load_passes(), key: {"cmd": cmd, "at": now(), "t": time.time(), "seconds": entry["seconds"]}})
+    return code
+
+
+def stop_group(p):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, sig)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            p.wait(5)
+
+
+# ---------------------------------------------------------------- what a check runs on
+
+CHANGE = {}  # BH_BASE and BH_CHANGED for the checks of one bead
+STATE_FILES = ("journal.md", "ids.json", "measures.json", "reviews.json", "full.json", "beads")  # written by bh, read by no check
+
+
+def set_change(name, s, also=()):
+    """Tells the checks what the bead changed, so that they can select:
+    BH_CHANGED is a file with one path per line, BH_BASE the commit to compare with."""
+    files = changed_files(s)
+    if s["isolation"] == "shared":
+        spec = Spec(HERE / "beads" / f"{name}.md")
+        files = [f for f in files if spec.owned(f) or f in also]
+        base = git("rev-parse", "HEAD")
+    else:
+        base = git("merge-base", s["base"], "HEAD", cwd=s["workdir"])
+    mine = tuple(f"{REL}/{f}" for f in STATE_FILES)
+    files = [f for f in files if not f.startswith(mine)]
+    path = evidence_dir(name) / "changed.txt"
+    path.write_text("".join(f + "\n" for f in files))
+    CHANGE.update(BH_CHANGED=str(path), BH_BASE=base)
+
+
+def content_of(cwd):
+    """The git tree of everything in `cwd` that is not ignored, without bh's own files."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = pathlib.Path(tmp) / "index"
+        real = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-path", "index", cwd=cwd))
+        if real.exists():
+            shutil.copy(real, index)
+        env = dict(ENV, GIT_INDEX_FILE=str(index))
+        for args in (["add", "-A"], ["rm", "-rfq", "--cached", "--ignore-unmatch", "--", *(f"{REL}/{f}" for f in STATE_FILES)]):
+            if run(["git", *args], cwd=cwd, check=False, env=env).returncode:
+                return ""
+        return run(["git", "write-tree"], cwd=cwd, check=False, env=env).stdout.strip()
+
+
+def pass_key(cmd, cwd):
+    """What a pass depends on, or "" when it may not be reused: the command, the
+    content, and what the command was told the bead changed."""
+    if not CFG["gates"]["reuse"] or git_ok("check-ignore", "-q", REL, cwd=ROOT):
+        return ""
+    tree = content_of(cwd)
+    changed = pathlib.Path(CHANGE["BH_CHANGED"]).read_text() if CHANGE else ""
+    return digest("\0".join([cmd, tree, CHANGE.get("BH_BASE", ""), changed])) if tree else ""
+
+
+def load_passes():
+    """Passes of the last day: what is installed on the machine changes too."""
+    f = EVIDENCE / "passes.json"
+    return {k: v for k, v in (json.loads(f.read_text()) if f.exists() else {}).items() if time.time() - v["t"] < 86400}
 
 
 # ---------------------------------------------------------------- evidence
@@ -639,6 +726,10 @@ def cmd_status(a=None):
     print(f"{CFG['project']}: {count('landed')}/{total} landed · {count('to-land')} to land · "
           f"{count('in-progress')} in progress · {count('ready')} ready · {count('waiting')} waiting · "
           f"{count('needs-you')} need the person")
+    if CFG["gates"]["full"]:
+        for base in sorted({*load_full(), CFG["git"]["base"] or branch_of()}):
+            if git_ok("rev-parse", "--verify", "-q", f"refs/heads/{base}"):
+                print(full_line(base))
     reviews = load_reviews()
     asked = proposals(r.specs, r.ids, reviews)
     if not CFG["review"]["required"]:
@@ -747,6 +838,17 @@ def exclude(pattern):
         f.write_text(text + ("" if text.endswith("\n") or not text else "\n") + pattern + "\n")
 
 
+def gate_rule():
+    """What a worker is told about the tests beyond its Verify: commands."""
+    g = CFG["gates"]
+    if g["check"]:
+        return ("Do not run the gates or the whole suite (" + ", ".join(f"`{c}`" for c in g["check"] + g["full"]) + "): the landing "
+                "runs the gates, and your copy takes the machine from the other workers. If you doubt that the commands above "
+                "cover your change, name the test to add in your report.")
+    return ("No gate runs at landing in this project, so at the end also build and test, once, every package your change can "
+            "affect, and say in your report which ones you did not run.")
+
+
 def cmd_start(a):
     r = Run()
     spec, issue = r.spec(a.name), r.issue(a.name)
@@ -798,6 +900,7 @@ def cmd_start(a):
     fill = {"BEAD_ID": issue["id"], "BEAD_NAME": a.name, "PROJECT": CFG["project"], "ROOT": str(ROOT),
             "WORKDIR": str(wd), "HARNESS": str(HERE), "BRANCH": s["branch"], "BASE": s["base"],
             "GIT_RULES": rules, "OWNS": ", ".join(f"`{o}`" for o in spec.owns) or "(none listed)",
+            "GATE_RULE": gate_rule(),
             "VERIFY": "\n".join(f"   - `{v}`" for v in spec.verify) or "   - (the spec's Prove: section)",
             "BD": "bd" if not CFG["beads_dir"] else f"BEADS_DIR={shlex.quote(ENV['BEADS_DIR'])} bd"}
     for k, v in fill.items():
@@ -856,6 +959,7 @@ def gates(cwd, name):
 def verify(r, name, s, also=(), with_gates=True):
     spec = r.spec(name)
     ok = True
+    set_change(name, s, also)
     bad = outside(r, name, s, also)
     Attempt.check("ownership", "", exit=1 if bad else 0, output="\n".join(bad))
     for p in bad:
@@ -988,7 +1092,7 @@ def stage_state(cwd):
     """The harness's own files ride along with the bead when this checkout has them."""
     if cwd != ROOT or git_ok("check-ignore", "-q", REL, cwd=cwd):
         return
-    stage([f"{REL}/{f}" for f in ("journal.md", "ids.json", "measures.json", "reviews.json", "beads")], cwd)
+    stage([f"{REL}/{f}" for f in ("journal.md", "ids.json", "measures.json", "reviews.json", "full.json", "beads")], cwd)
 
 
 def push(s, branch, cwd):
@@ -1021,6 +1125,12 @@ def cmd_land(a):
     s = settings(spec)
     if s["isolation"] != "shared" and not s["workdir"].exists():
         die(f"{name}: no worktree at {s['workdir']}; `{REL}/bh start {name}` makes it")
+    red = load_full().get(s["base"], {}).get("red")
+    if CFG["gates"]["full"] and red and not a.while_red:
+        die(f"{name} not landed: the whole suite is red on {s['base']} since {red['commit'][:10]} ({red['cmd']}).\n"
+            f"Fix or revert that first (`{REL}/bh full --bisect` finds the commit). The fix itself lands with --while-red \"<why>\".")
+    if red and a.while_red:
+        journal(name, "lands while the whole suite is red", a.while_red)
     Attempt.begin(name, "land", also=a.also, accept=a.accept or "", no_verify=a.no_verify, base=s["base"], land=s["land"])
     with recorded_as("landed", "refused"):
         land(a, r, name, spec, issue, s)
@@ -1089,6 +1199,7 @@ def land(a, r, name, spec, issue, s):
                     run(["git", "merge", "--abort"], cwd=base_dir, check=False, env=ENV)
                     die(f"{name}: merging {s['branch']} into {s['base']} conflicts in:\n{files or p.stderr.strip()}\n"
                         f"Merge aborted. In {wd}: `git merge {s['base']}`, resolve, verify, then land again.")
+                CHANGE["BH_BASE"] = git("rev-parse", "HEAD", cwd=base_dir)
                 if not a.no_verify and not (gates(base_dir, name) and ratchet(base_dir, name, a.accept)):
                     run(["git", "merge", "--abort"], cwd=base_dir, check=False, env=ENV)
                     die(f"{name} not landed: the gates fail on {s['base']} with it merged. Merge aborted.")
@@ -1114,12 +1225,147 @@ def land(a, r, name, spec, issue, s):
             and r.landed(name)]
     if held and url:
         print(f"waiting for {url} to merge: " + ", ".join(held) + f"  (then `{REL}/bh status`)")
+    if CFG["gates"]["full"]:
+        print(full_line(s["base"]))
     if leftovers(reason):
         print(f"it left work behind: `{REL}/bh scout` lists it")
     scope = [n for n in r.beads() if r.spec(n).epic == spec.epic]
     if all(r.landed(n) for n in scope):
         what = f"epic {spec.epic}" if spec.epic else "every bead"
         print(f"{what} has landed. Ship it: {REL}/bh ship" + (f" --epic {spec.epic}" if spec.epic else ""))
+
+
+# ---------------------------------------------------------------- the whole suite
+
+FULL = HERE / "full.json"   # per base branch: the last commit it was green on, and the red run since, if any
+
+
+def load_full():
+    return json.loads(FULL.read_text()) if FULL.exists() else {}
+
+
+def same_code(a, b):
+    return git_ok("diff", "--quiet", a, b, "--", ".", *(f":(exclude){REL}/{f}" for f in STATE_FILES))
+
+
+def full_line(base):
+    """One line: where the whole suite stands on a base branch."""
+    rec = load_full().get(base, {})
+    if rec.get("red"):
+        return (f"whole suite: RED on {base} at {rec['red']['commit'][:10]} ({rec['red']['cmd']}). "
+                f"Nothing else lands before it is fixed: {REL}/bh full --bisect")
+    if not rec.get("green"):
+        return f"whole suite: NOT RUN yet on {base}: {REL}/bh full, in the background"
+    if not git_ok("cat-file", "-e", rec["green"] + "^{commit}"):
+        return f"whole suite: its last green commit on {base} is gone: {REL}/bh full, in the background"
+    since = 0 if same_code(rec["green"], base) else int(git("rev-list", "--count", "--first-parent", f"{rec['green']}..{base}"))
+    due = since and since >= CFG["gates"]["full_every"]
+    return (f"whole suite: green on {base} at {rec['green'][:10]}, {since} commits since"
+            + (f". It is due: {REL}/bh full, in the background" if due else ""))
+
+
+def full_checkout(commit):
+    """A worktree of its own, so that it tests the commit and not what workers
+    are writing. It stays, with its ignored files (build caches)."""
+    wd = ROOT / CFG["git"]["worktrees"] / "_full"
+    if wd.exists():
+        git("checkout", "-q", "--force", "--detach", commit, cwd=wd)
+        git("clean", "-fdq", cwd=wd)
+    else:
+        exclude("/" + CFG["git"]["worktrees"].strip("/") + "/")
+        git("worktree", "prune")
+        git("worktree", "add", "-q", "--detach", str(wd), commit)
+    return wd
+
+
+def cmd_full(a):
+    cmds = CFG["gates"]["full"]
+    if not cmds:
+        die(f"no whole suite: set [gates] full in {REL}/config.toml")
+    if a.epic and a.epic not in CFG["epic"]:
+        die(f"no [epic.{a.epic}] in {REL}/config.toml")
+    base = (CFG["epic"][a.epic].get("base") if a.epic else "") or CFG["git"]["base"] or branch_of()
+    with lock("full"):  # a second run waits, and then finds the work done
+        CHANGE.clear()
+        bisect(base, a) if a.bisect else whole(base, cmds, a.again)
+
+
+def whole(base, cmds, again):
+    commit, rec = git("rev-parse", base), load_full().get(base, {})
+    if rec.get("green") and not rec.get("red") and not again and same_code(rec["green"], commit):
+        print(f"the whole suite is green on this code already ({rec['green'][:10]}); --again repeats it"); return
+    Attempt.begin("_full", "full", base=base, commit=commit)
+    with recorded_as("passed", "failed"):
+        wd = full_checkout(commit)
+        failed, last = [], (rec.get("red") or {}).get("cmd")
+        for cmd in sorted(cmds, key=lambda c: c != last):  # what was red first
+            print(f"== full: {cmd}", flush=True)
+            if proof("full", cmd, wd):
+                failed.append(cmd)
+        green = rec.get("green", "")
+        if not failed:
+            write_full(base, {"green": commit, "at": now()})
+            journal("whole suite", "green", f"{base} at {commit[:10]}")
+            print(f"\nwhole suite: green on {base} at {commit[:10]}")
+            return
+        write_full(base, {**rec, "red": {"commit": commit, "cmd": failed[0], "at": now()}})
+        journal("whole suite", "RED", f"{base} at {commit[:10]}: {'; '.join(failed)}")
+        print(f"\nwhole suite: RED on {base} at {commit[:10]}: {'; '.join(failed)}")
+        if green and git_ok("cat-file", "-e", green + "^{commit}"):
+            print("landed since it was green:\n  " + git("log", "--first-parent", "--format=%h %s", f"{green}..{commit}").replace("\n", "\n  "))
+        print(f"Landings stop until it is green. The orchestrator finds the commit ({REL}/bh full --bisect --cmd \"<the failing test>\"), "
+              f"then fixes or reverts it.")
+        sys.exit(1)
+
+
+def write_full(base, rec):
+    write_json(FULL, {**load_full(), base: rec})
+
+
+def bisect(base, a):
+    rec = load_full().get(base, {})
+    good, bad = a.good or rec.get("green"), (rec.get("red") or {}).get("commit")
+    cmd = a.only or (rec.get("red") or {}).get("cmd")
+    if not bad:
+        die(f"the whole suite is not red on {base}; run `{REL}/bh full` first")
+    if not good:
+        die("it was never green here: name a commit that was with --good COMMIT")
+    todo = git("rev-list", "--first-parent", "--reverse", f"{good}..{bad}").split()
+    if not todo:
+        die(f"no commits between {good[:10]} and {bad[:10]}")
+    Attempt.begin("_full", "bisect", base=base, good=good, bad=bad)
+    with recorded_as("found", "failed"):
+        def passes(commit):
+            print(f"== {git('log', '-1', '--format=%h %s', commit)}", flush=True)
+            return proof("bisect", cmd, full_checkout(commit)) == 0
+        if passes(bad):
+            die(f"`{cmd}` passes now on {bad[:10]}, which was red. So it depends on load, time or order: that is the fault to fix. "
+                f"Not bisected, and still red until `{REL}/bh full` passes.")
+        if not passes(good):
+            die(f"`{cmd}` fails on {good[:10]} too, so none of the commits since is the cause. Name an older one with --good.")
+        low, high = 0, len(todo) - 1  # the first failing commit is in todo[low..high]
+        while low < high:
+            mid = (low + high) // 2
+            low, high = (mid + 1, high) if passes(todo[mid]) else (low, mid)
+        found = git("log", "-1", "--format=%h %s", todo[low])
+        journal("whole suite", "bisected", f"{cmd}: first fails at {found}")
+        print(f"\nfirst commit where `{cmd}` fails: {found}")
+
+
+def cmd_times(a):
+    """Every check in the evidence, by command: where the time went."""
+    rows = {}
+    for path in EVIDENCE.glob("*/2*.json"):
+        for c in json.loads(path.read_text())["checks"]:
+            if c.get("seconds") is not None:
+                row = rows.setdefault((c["kind"], c["cmd"]), {"s": [], "reused": 0, "failed": 0})
+                row["s"].append(c["seconds"]) if not c.get("reused") else row.update(reused=row["reused"] + 1)
+                row["failed"] += bool(c["exit"])
+    total = sum(sum(r["s"]) for r in rows.values())
+    print(f"{total / 60:.0f} minutes of checks in {REL}/evidence\n share    runs  failed  reused  median s   max s  check")
+    for (kind, cmd), r in sorted(rows.items(), key=lambda x: -sum(x[1]["s"]))[:a.top]:
+        s = sorted(r["s"]) or [0]
+        print(f"{sum(s) / (total or 1):6.0%} {len(r['s']):7} {r['failed']:7} {r['reused']:7} {s[len(s) // 2]:9.0f} {s[-1]:7.0f}  {kind}: {' '.join(cmd.split())[:100]}")
 
 
 def cmd_ship(a):
@@ -1148,6 +1394,10 @@ def cmd_ship(a):
             print(f"{REL}/ has uncommitted run state (journal, ids); it is not in any pull request.")
         journal(a.epic or "run", "shipped", f"{len(prs)} pull requests")
         return
+    if CFG["gates"]["full"] and not a.force:
+        rec = load_full().get(base, {})
+        if rec.get("red") or not rec.get("green") or not same_code(rec["green"], base):
+            die(f"{full_line(base)}\nShip only what the whole suite passed on: `{REL}/bh full` (--force ships without it).")
     push(s, base, cwd)
     if not s["pr"]:
         journal(a.epic or "run", "shipped", f"pushed {base}")
@@ -1341,6 +1591,14 @@ def cmd_doctor(a):
         notes.append(f"{n}: " + ("not seeded" if not CFG["review"]["required"] else
                      {"proposed": "waits for review", "changes": "the person asked for changes", "rejected": "rejected",
                       "accepted": "accepted, not created yet"}[v]))
+    g = CFG["gates"]
+    for s in sp.values():
+        for v in s.verify if s.name not in done else []:
+            if v in g["check"] + g["full"]:
+                notes.append(f"{s.name}: its Verify: `{v}` is also a gate, so its worker and its landing both run it. "
+                             f"Name the tests that prove this bead instead.")
+    if any(re.search(r"affected|BH_CHANGED|BH_BASE", c) for c in g["check"]) and not g["full"]:
+        notes.append("[gates] check selects by what changed, but [gates] full is empty: nothing ever runs the rest. Set full.")
     home = pathlib.Path(os.environ.get("BEADS_HARNESS_HOME") or pathlib.Path.home() / ".beads-harness")
     newest = home / "harness" / "bh"
     if newest.exists() and newest.resolve() != pathlib.Path(__file__).resolve() \
@@ -1399,7 +1657,12 @@ def main():
     add("ownership", cmd_ownership, NAME)
     add("land", cmd_land, NAME, ALSO,
         (["--close"], {"metavar": "REASON"}), (["--accept"], {"metavar": "REASON"}),
-        (["--no-verify"], {"action": "store_true"}), (["--again"], {"action": "store_true"}))
+        (["--no-verify"], {"action": "store_true"}), (["--again"], {"action": "store_true"}),
+        (["--while-red"], {"metavar": "WHY", "help": "land although the whole suite is red: for the fix itself"}))
+    add("full", cmd_full, (["--epic"], {"default": ""}), (["--again"], {"action": "store_true"}),
+        (["--bisect"], {"action": "store_true"}), (["--cmd"], {"dest": "only", "help": "bisect with this command instead: the failing test alone"}),
+        (["--good"], {"metavar": "COMMIT"}))
+    add("times", cmd_times, (["--top"], {"type": int, "default": 15}))
     add("ship", cmd_ship, (["--epic"], {}), (["--title"], {}), (["--force"], {"action": "store_true"}))
     add("block", cmd_block, NAME, (["--note"], {"required": True}))
     add("unblock", cmd_unblock, NAME, (["--note"], {}))
