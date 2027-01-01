@@ -7,7 +7,8 @@ Verify: `<the tests of this package, by name; not the whole suite>`
 behavior to port and where it lives today, the limits and error codes.>
 
 Prove: the Verify command, covering <the hard cases: concurrency, conflicts,
-limits, authorization, the failure path>, in under <2> minutes. New tests read
+limits, authorization, the failure path>, in under <2> minutes. New tests are
+small: one reason to fail each, on the smallest input that shows it. They read
 only files under Owns:, or say which others. Break the code once and show a test
 fails.
 

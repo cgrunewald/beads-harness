@@ -28,8 +28,10 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
    - Own worktree: commit on your branch as you go. Never push, never switch
      branches.
 6. Prove it:
-   - while you work, run the narrowest test that covers the change you just
-     made (one test, one file, one package);
+   - write small tests: one reason to fail each, on the smallest input that
+     shows it. A sweep gets a small test beside it that fails for the same reason;
+   - while you work, build, lint and run only what covers the change you just
+     made (one test, one file, one package), never the whole workspace;
    - run the spec's `Verify:` commands until they pass, fixing causes;
    - do not run the gates or the whole suite when your prompt says the landing
      runs the gates: a second copy only slows the other workers. If you think

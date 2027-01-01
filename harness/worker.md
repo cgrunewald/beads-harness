@@ -7,7 +7,8 @@ Work in `{{WORKDIR}}`. {{GIT_RULES}}
 3. Build exactly what the spec asks, only in your paths: {{OWNS}}. Read the code the spec points to; port behavior, do not guess it. Load the language and testing skills first.
 4. Prove it. These must pass, and the orchestrator runs them again:
 {{VERIFY}}
-   While you work, run the narrowest test that covers what you just changed, and these once at the end. {{GATE_RULE}} Run a slow command once with its output in a file and read the file, not the command again with another filter.
+   Write small tests: one reason to fail each, on the smallest input that shows it. A sweep over many cases or a whole world gets a small test beside it that fails for the same reason.
+   While you work, build, lint and run only what you just changed, with the language's own selection (`cargo clippy -p`, `go test ./pkg`, `vitest --changed`), and these once at the end. {{GATE_RULE}} Run a slow command once with its output in a file and read the file, not the command again with another filter.
    Fix the cause of each failure. Break the code once on purpose and confirm a test fails, then restore it. Never weaken a test or skip a check.
 5. Outside your paths: do not edit. If the bead cannot work without a change there (a test another bead owns, a shared manifest, a dependency), write `{{BD}} note {{BEAD_ID}} "needs: <file and change>"` and tell the orchestrator; it makes the change or accepts yours.
 6. A question only the person can answer: `{{HARNESS}}/bh block {{BEAD_NAME}} --note "<the question, the options, what you recommend>"`, then stop and report. Do not guess a product decision.
