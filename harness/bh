@@ -857,6 +857,7 @@ def stuck_lines(r, groups, hours, waiters):
         out.append(f"{len(ready)} ready without a worker: {', '.join(ready[:8])}{' ...' if len(ready) > 8 else ''}")
     return out
 
+
 def cmd_status(a=None):
     r = Run()
     groups = {}
