@@ -59,6 +59,7 @@ DEFAULTS = {
         "pr": False, "into": "", "draft": False, "after": "land",
     },
     "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
+    "generated": {"paths": [], "cmd": ""},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
     "workers": {"on": "local", "budget": 0, "warn_after": 12},
@@ -1080,6 +1081,8 @@ def prompt(r, name, s, workdir=None, harness=None, bd=None, rules=None):
         "worktree": f"This worktree and its branch `{s['branch']}` are yours alone. Commit on it as you go. "
                     "Never push, never switch branches, never touch another worktree.",
     }[s["isolation"]]
+    if generated_rule():
+        rules += " " + generated_rule()
     below = r.stands_on(name)
     if below:
         rules += f" It starts from the work of {', '.join(below)}, which is done but has not landed: build on it, do not change it."
@@ -1371,13 +1374,58 @@ def commit_work(s, spec, issue, also=()):
 
 def merge_into(wd, branch):
     """Merges `branch` into what `wd` has checked out. Returns "", or what is
-    in the way after the merge was taken back."""
+    in the way after the merge was taken back. Conflicts in generated files
+    only are settled by making those files again."""
     p = run(["git", "merge", "--no-edit", "-q", branch], cwd=wd, check=False, env=ENV)
     if not p.returncode:
         return ""
     files = git("diff", "--name-only", "--diff-filter=U", cwd=wd)
+    g = CFG["generated"]
+    why = ""
+    if files and g["cmd"] and all(within(f, g["paths"]) for f in files.splitlines()):
+        why = regenerate(wd, files.splitlines())
+        if not why:
+            git("commit", "-q", "--no-edit", cwd=wd)
+            return ""
     run(["git", "merge", "--abort"], cwd=wd, check=False, env=ENV)
-    return files or (p.stderr or p.stdout).strip()
+    return files + ("\n" + why if why else "") if files else (p.stderr or p.stdout).strip()
+
+
+def regenerate(wd, files):
+    """Runs [generated] cmd in a merge that conflicts only in `files`, and stages
+    what it made. Returns "" or why it did not work. The checks come after it."""
+    g = CFG["generated"]
+    for f in files:  # no conflict markers for the command to trip over
+        if git_ok("cat-file", "-e", f"MERGE_HEAD:{f}", cwd=wd):
+            git("checkout", "-q", "MERGE_HEAD", "--", f, cwd=wd)
+        else:
+            git("rm", "-q", "--cached", "--ignore-unmatch", "--", f, cwd=wd)
+            (wd / f).unlink(missing_ok=True)
+    print(f"== only generated files conflict ({', '.join(files[:5])}): {g['cmd']}", file=sys.stderr, flush=True)
+    envsh = HERE / "env.sh"
+    script = (f". {shlex.quote(str(envsh))}\n" if envsh.exists() else "") + f"cd {shlex.quote(str(wd))}\n{g['cmd']}"
+    begun = time.time()
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen(["bash", "-c", script], cwd=wd, env=dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(wd)),
+                             stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            p.wait(CFG["gates"]["timeout"] * 60 or None)
+        except BaseException as e:
+            stop_group(p)
+            if not isinstance(e, subprocess.TimeoutExpired):
+                raise
+        out.seek(0)
+        said = out.read()[-KEEP_OUTPUT:].decode("utf-8", "replace")
+    Attempt.check("generate", g["cmd"], exit=p.returncode, seconds=round(time.time() - begun, 1), output=said)
+    stage(g["paths"], wd)
+    return "" if not p.returncode else f"`{g['cmd']}` ([generated] cmd) failed there:\n{said.strip()[-1500:]}"
+
+
+def generated_rule():
+    """How a person or a worker settles a conflict in generated files; "" when none are configured."""
+    g = CFG["generated"]
+    return g["cmd"] and (f"Never mend a generated file by hand ({', '.join(f'`{p}`' for p in g['paths'])}): when a merge conflicts there, "
+                         f"settle the other files first, then run `{g['cmd']}` and commit what it makes.")
 
 
 def take_base(s, spec, issue, also=()):
@@ -1395,13 +1443,13 @@ def take_base(s, spec, issue, also=()):
     files = merge_into(wd, s["base"])
     if files:
         die(f"{spec.name}: merging {s['base']} into {s['branch']} conflicts in:\n{files}\n"
-            f"Merge aborted. In {wd}: `git merge {s['base']}`, resolve, verify, then land again.")
+            f"Merge aborted. In {wd}: `git merge {s['base']}`, resolve, verify, then land again. {generated_rule()}".rstrip())
 
 
 def land(a, r, name, spec, issue, s):
     wd = s["workdir"]
     shared = s["isolation"] == "shared"
-    if spec.shares or stack_of(s):
+    if spec.shares or stack_of(s) or (CFG["generated"]["cmd"] and not shared):
         take_base(s, spec, issue, a.also)
     # Gates run on what will be on the base: here for a shared checkout or a
     # pull request, after the merge otherwise.

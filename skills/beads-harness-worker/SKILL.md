@@ -26,7 +26,8 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
      failure in a package you do not own is usually another worker mid-edit:
      check your change did not cause it, wait, retry, note it if it stays.
    - Own worktree: commit on your branch as you go. Never push, never switch
-     branches.
+     branches. Asked to merge the base: resolve it, run your proof again, commit.
+     A generated file is made again with its command, never mended by hand.
 6. Prove it:
    - write small tests: one reason to fail each, on the smallest input that
      shows it. A sweep gets a small test beside it that fails for the same reason;

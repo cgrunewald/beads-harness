@@ -103,7 +103,7 @@ What you do when a command refuses:
 | `outside NAME's paths: F` | Accept the file with `land NAME --also F`, or move the change to the bead that owns it. |
 | `can run at the same time and both own P` on `doctor` | `Shares: P` in both specs. A `Deps:` only if one builds on the other. |
 | `verify failed` / `gate failed` | Send the output to the worker. Never weaken the command. |
-| `conflicts in:` | In the worktree it names: merge the base, resolve, re-run the proof, land again. |
+| `conflicts in:` | In the worktree it names: merge the base, resolve, re-run the proof, land again. For generated files run the command the message names. |
 | `the whole suite is red` | Find the cause (`harness/bh full --bisect`), fix or revert it, land that with `--while-red "<why>"`, then `harness/bh full`. |
 | `makes a ratcheted measure worse` | Fix it, or `land NAME --accept "<reason>"` when the loss is intended. |
 | `works against B but this checkout is on A` | Set `isolation = "auto"` or `"worktree"`, or switch the checkout to B. |
@@ -181,6 +181,7 @@ All keys:
 | `[gates] full`, `full_every` | list of commands, number | The whole suite, run by `bh full` beside the landings; due after that many commits. Once red, nothing lands until it is fixed. Empty: there is none. |
 | `[gates] reuse` | `false`, `true` | Do not repeat a check that passed here in the last day on exactly the same content. |
 | `[gates] timeout` | minutes, `0` | Stop a check after this long; it has failed. `0`: never. |
+| `[generated] paths`, `cmd` | list of paths, command | Files a command makes. When merging the base into a bead's branch conflicts only there, `bh` runs the command and then the checks. |
 | `[workers] on`, `[machine.<name>]` | `local` or a name; commands | Where workers run, and how to make, use and remove such a machine (`beads-harness-init`). Also `on` in an epic and an `On:` spec header. |
 | `[workers] budget`, `warn_after` | hours, `0` | The time a worker is told to fit its bead in (it lands the best part whole and leaves the rest); when `bh status` warns of a bead that others wait for. `0`: none. |
 | `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |

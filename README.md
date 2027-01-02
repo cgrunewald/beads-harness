@@ -191,6 +191,10 @@ full = ["make check"]
 full_every = 10
 timeout = 40      # minutes until a check that hangs has failed
 reuse = true      # do not repeat a check that passed on exactly this content
+
+[generated]       # when a merge conflicts only here, run the command, then the checks
+paths = ["src/generated/"]
+cmd = "make generate"
 ```
 
 Checks get `$BH_CHANGED` (a file listing the paths the bead changed) and

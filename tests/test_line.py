@@ -278,5 +278,54 @@ class Links(Line):
         self.assertIn(("01-a", "blocks"), self.links("04-d"))
 
 
+class Generated(Line):
+    """list.txt is made from the files in parts/."""
+    MAKE = "mkdir -p gen && ls parts > gen/list && test ! -e parts/broken"
+
+    def setUp(self):
+        super().setUp()
+        self.config('paths = []  ', 'paths = ["gen/"]  ')
+        self.config('cmd = ""  ', f'cmd = "{self.MAKE}"  ')
+        for n in ("01-a", "02-b"):
+            self.spec(n, verify="test \"$(ls parts)\" = \"$(cat gen/list)\"")
+            self.header(n, "Shares: `parts/`, `gen/`, `notes`")
+        self.base("parts/0", "")
+        self.base("gen/list", "0\n")
+        self.bh("seed"); self.bh("start", "01-a"); self.bh("start", "02-b")
+
+    def add(self, name, part, **more):
+        self.put(name, f"parts/{part}", "")
+        self.put(name, "gen/list", f"0\n{part}\n")
+        for path, text in more.items():
+            self.put(name, path, text)
+        self.commit(name)
+
+    def test_they_are_made_again_and_then_checked(self):
+        self.add("01-a", "a"); self.add("02-b", "b")
+        self.land("01-a"); self.land("02-b")
+        self.assertEqual(self.base("gen/list"), "0\na\nb")
+        self.assertEqual([c["kind"] for c in self.checks("02-b")], ["generate", "verify"])
+
+    def test_another_conflict_stops_as_before(self):
+        self.add("01-a", "a", notes="one\n"); self.add("02-b", "b", notes="two\n")
+        self.land("01-a")
+        said = self.land("02-b", ok=False).stderr
+        self.assertRegex(said, r"conflicts in:\ngen/list\nnotes")
+        self.assertIn("Never mend a generated file by hand", said)
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.wd("02-b")), "")
+        self.assertEqual((self.wd("02-b") / "gen/list").read_text(), "0\nb\n")
+
+    def test_a_command_that_fails_stops_and_leaves_the_branch_as_it_was(self):
+        self.add("01-a", "a"); self.add("02-b", "broken")
+        self.land("01-a")
+        before = self.git("rev-parse", "HEAD", cwd=self.wd("02-b"))
+        self.assertIn("[generated] cmd) failed", self.land("02-b", ok=False).stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wd("02-b")), before)
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.wd("02-b")), "")
+
+    def test_the_worker_is_told(self):
+        self.assertIn("Never mend a generated file by hand (`gen/`)", self.bh("start", "01-a").stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

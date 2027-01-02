@@ -110,6 +110,8 @@ adding workers makes it worse. Never skip, loosen or delete a test for time.
   reopen, put the output in a `bd note`, and run `harness/bh work NAME`.
 - A merge conflict on landing: the message names the worktree. Have the
   bead's worker merge the base there, re-run its proof, then land again.
+  Generated files are never mended by hand: with `[generated] paths` and `cmd`
+  set, `bh` makes them again when only they conflict.
 - When nothing is ready, in progress, or waiting to land: if
   `config.toml` has `[loop] continuous = true`, use `beads-harness-loop`.
   Otherwise go to Ending.
@@ -127,7 +129,8 @@ report or note names one:
 
 ## Shared files
 
-Only you edit dependency manifests, lockfiles, schemas, and generated code.
+Only you edit dependency manifests, lockfiles, schemas, and generated code (or a worker whose spec has the
+generated paths in `Shares:`, with `[generated] cmd` set).
 When a worker asks for a dependency, add it, check the build, and tell the
 worker. When a bead needs a file another bead owns (a shared test, a stub),
 make the edit yourself or accept the worker's with
