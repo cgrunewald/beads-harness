@@ -97,4 +97,5 @@ Run from the project root.
   workers. List the project's hooks at bootstrap and tell workers what to
   use instead (`rg`).
 
-Next: `beads-harness-plan`.
+Next: `beads-harness-plan`. If the workers should run on VMs, in containers or on
+other computers, `beads-harness-init` first.

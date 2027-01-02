@@ -126,6 +126,45 @@ A bead whose base is not the checked-out branch, or that lands as a pull
 request, gets its own worktree under `.worktrees/` automatically.
 `harness/bh config NAME` prints what a bead resolves to.
 
+## Workers on other machines
+
+Eight workers are eight builds. They can run on VMs, in containers or on other
+computers in place of yours. Ask for it ("run the workers on VMs",
+`beads-harness-init`), or write it down:
+
+```toml
+[workers]
+on = "vm"
+
+[machine.vm]
+create = "my-cloud create {machine}"
+run = "my-cloud ssh {machine} -- {command}"
+destroy = "my-cloud delete {machine} --yes"
+agent = "claude -p"
+setup = ["scripts/worker-setup.sh"]
+max = 3
+```
+
+`bh` knows no provider, only these commands. `hosts = [...]` in place of `create`
+and `destroy` uses machines that are there already.
+
+- **`bh work NAME`** takes a machine from the pool or makes one, sends the code,
+  runs the agent, and brings back its commits and report. Landing stays here; its
+  checks can run there (`checks = "machine"`).
+- **The machine needs** bash, git and a signed-in agent. It gets no access to your
+  repository, its remote or the beads database: everything goes through `run`.
+- **Nothing is lost when you close the laptop.** The worker goes on, and the same
+  command follows it again.
+- **Machines are removed** when every bead has landed, after `bh ship`, and with
+  `bh machines clean`. `bh` removes only what it made, and nothing that still holds
+  work. If your computer is off, nobody removes them: look at `bh status`.
+- **`bh machines try`** proves the settings with one machine before you rely on them.
+
+An agent there can use everything on that machine, its network and its logins
+included. Give it only what the work needs. The whole suite (`bh full`) and
+the measures always run here. Submodules and Git LFS
+files are not sent, so keep beads that need them here (`On: local`).
+
 ## Which tests run when
 
 The checks of a bead are paid for at every landing, and landings wait for each
@@ -189,6 +228,8 @@ ratchet = true                     # bh land refuses a bead that lowers it
 | --- | --- |
 | `bh status` | To land, ready, in progress, waiting for you. |
 | `bh start NAME` | Prepare the bead's workdir, print its worker prompt. |
+| `bh work NAME` | Run the bead's worker on a machine and bring its work back. |
+| `bh machines [try\|clean]` | The machines `bh` has; prove the settings; remove them. |
 | `bh land NAME` | Verify, then commit, merge, push or open a pull request. Safe to run again. |
 | `bh block NAME --note Q` | Park a bead on a question; the rest keeps going. |
 | `bh review [--wait]` | Open the review page; `--wait` returns when you send your review, and prints it. |
@@ -212,6 +253,7 @@ subagents in parallel (Claude Code).
 | `harness/` | Goes into a project (`./install.sh project DIR`): `bh`, the review page, `config.toml`, `CONTRACTS.md`, `GOAL.md`, `worker.md`, spec templates. |
 | `skills/beads-harness` | Start here: install on a machine, which skill to use when, the commands. |
 | `skills/beads-harness-bootstrap` | Set up a project. |
+| `skills/beads-harness-init` | Choose where workers run: here, VMs, containers, other computers. |
 | `skills/beads-harness-plan` | Decisions, landing, contracts, specs with proof, seeding. |
 | `skills/beads-harness-run` | The orchestrator loop, resuming, shipping. |
 | `skills/beads-harness-worker` | The protocol for one worker. |
@@ -242,7 +284,7 @@ subagents in parallel (Claude Code).
 ## Tests
 
 `python3 -m unittest discover -s tests` runs the real `bh`, `bd` and git in
-throwaway projects. For one part: `-p test_gates.py` or `-p test_review.py`.
+throwaway projects. For one part: `-p test_gates.py`, `-p test_machines.py` or `-p test_review.py`.
 
 ## License
 

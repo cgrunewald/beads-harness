@@ -17,7 +17,8 @@ If `harness/bh` is missing, the project has an older harness: update it with
    earlier sessions landed and decided.
 2. A bead listed as in progress with no live worker was cut off (network,
    usage limit, restart). Start it again: `harness/bh start NAME` prints the
-   same prompt, and the worker continues from what is on disk.
+   same prompt, and the worker continues from what is on disk. On a machine the
+   worker may still be running: `harness/bh work NAME` follows it again.
 3. Before the first wave of a run: `harness/bh doctor`, and tell the person
    in one line where beads will land (`harness/bh config NAME` for one of
    them). If they have not said how to ship (push, one pull request, a pull
@@ -34,7 +35,9 @@ If `harness/bh` is missing, the project has an older harness: update it with
    start a worker with exactly that output as its prompt, plus a short "key
    facts" paragraph: the deviations in the close reasons of its dependencies
    and anything learned since the spec was written. All ready beads in one
-   message, in parallel.
+   message, in parallel. When `start` says that the bead works on a machine,
+   start no worker: run the `harness/bh work NAME` it prints in the background.
+   Put the key facts on the bead first (`bd note`), since its worker reads only that.
 2. Workers run in the background. Do not poll them.
 3. When a worker reports: `beads-harness-verify` on its bead, which ends in
    `harness/bh land NAME`. A bead counts for its dependents only when it has
@@ -90,7 +93,8 @@ adding workers makes it worse. Never skip, loosen or delete a test for time.
   continue with every other bead, and ask at the next report. When they
   answer: `harness/bh unblock NAME --note "<answer>"`.
 - A failed landing goes back to its worker with the output (`SendMessage`),
-  or `bd reopen <id>` and a new worker.
+  or `bd reopen <id>` and a new worker. A worker on a machine is gone by then:
+  reopen, put the output in a `bd note`, and run `harness/bh work NAME`.
 - A merge conflict on landing: the message names the worktree. Have the
   bead's worker merge the base there, re-run its proof, then land again.
 - When nothing is ready, in progress, or waiting to land: if
@@ -131,6 +135,7 @@ that touch it, make the change across the code yourself in one pass, update
    and its negative control fails as expected.
 2. Every process and browser you or a worker started is stopped. Check with
    `ps`; stop by PID.
+   `harness/bh machines` lists none that you do not need (`machines clean`).
 3. `harness/bh scout`: turn what beads left behind into beads or fixes
    (`beads-harness-follow-ups`), or list it for the person.
 4. `harness/bh ship` (or `--epic NAME`): pushes the base branch and, when

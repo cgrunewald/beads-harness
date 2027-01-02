@@ -3,6 +3,9 @@
 
   bh status                 where the run is: to land, ready, in progress, needs you
   bh start NAME             prepare the bead's workdir and print its worker prompt
+  bh work NAME [--stop]     run the bead's worker on a machine ([workers] on) and bring its
+                            work back; run it in the background, one per bead
+  bh machines [try|clean]   the machines bh made; prove the settings with one; remove them
   bh verify NAME            ownership, the spec's Verify: commands, the gates
   bh land NAME              verify, then commit / merge / push / open a PR, as configured
   bh block NAME --note Q    park a bead on a question for the person (unblock: bh unblock)
@@ -22,7 +25,7 @@
   bh id NAME | ownership NAME | cleanup
 
 Settings come from config.toml beside this file: [git], then [epic.<Epic>], then
-the spec's own headers (Base:, Land:, Isolation:). See config.toml for each key.
+the spec's own headers (Base:, Land:, Isolation:, On:). See config.toml for each key.
 """
 import argparse, contextlib, datetime, hashlib, json, os, pathlib, re, shlex, shutil, signal, subprocess, sys, tempfile, time
 
@@ -57,6 +60,8 @@ DEFAULTS = {
     "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
+    "workers": {"on": "local"},
+    "machine": {},
     "measure": {},
     "epic": {},
 }
@@ -155,6 +160,7 @@ def proof(kind, cmd, cwd, bead=None):
     output, and records it in the current attempt. Returns its exit code."""
     env = dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(cwd), BH_BEAD=bead or "", **CHANGE)
     limit = CFG["gates"]["timeout"] * 60
+    there = on_machine()
     key = pass_key(cmd, cwd)
     before = load_passes().get(key) if key else None
     if before:
@@ -164,6 +170,9 @@ def proof(kind, cmd, cwd, bead=None):
         return 0
     envsh = HERE / "env.sh"
     script = (f". {shlex.quote(str(envsh))}\n" if envsh.exists() else "") + f"cd {shlex.quote(str(cwd))}\n{cmd}"
+    if there:
+        script = there.check_command(cmd, cwd, bead, env, CFG["gates"]["timeout"])
+        limit = limit and limit + 60  # it is stopped there; this is for a connection that hangs
     entry = Attempt.check(kind, cmd)
     begun, pos, tail = time.time(), 0, b""
     # Through a file, not a pipe: a process the command leaves behind would
@@ -188,7 +197,7 @@ def proof(kind, cmd, cwd, bead=None):
                         break
                     pos += len(chunk)
                     tail = (tail + chunk)[-KEEP_OUTPUT:]
-                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.write(there.without_marks(chunk) if there else chunk)
                     sys.stdout.flush()
                 if done:
                     break
@@ -196,6 +205,9 @@ def proof(kind, cmd, cwd, bead=None):
             stop_group(p) if limit else p.kill()
             raise
     code = 124 if late else p.returncode
+    if there and not late:
+        code, tail = there.check_result(tail)
+        late = code == 124 and bool(limit)
     if late:
         note = f"\nbh: stopped after {CFG['gates']['timeout']:g} minutes ([gates] timeout). It did not finish, so it did not pass.\n"
         print(note, flush=True)
@@ -209,6 +221,21 @@ def proof(kind, cmd, cwd, bead=None):
         with lock("passes"):
             write_json(evidence_dir() / "passes.json", {**load_passes(), key: {"cmd": cmd, "at": now(), "t": time.time(), "seconds": entry["seconds"]}})
     return code
+
+
+def machines():
+    """The part of bh that knows other machines; most projects never load it."""
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    import machines as mod
+    sys.dont_write_bytecode = keep
+    if mod.bh is None:
+        mod.use(globals())
+    return mod
+
+
+def on_machine():
+    """The machines module while the checks of a bead run on its machine."""
+    return sys.modules["machines"] if "machines" in sys.modules and sys.modules["machines"].CHECKS else None
 
 
 def stop_group(p):
@@ -263,7 +290,7 @@ def pass_key(cmd, cwd):
         return ""
     tree = content_of(cwd)
     changed = pathlib.Path(CHANGE["BH_CHANGED"]).read_text() if CHANGE else ""
-    return digest("\0".join([cmd, tree, CHANGE.get("BH_BASE", ""), changed])) if tree else ""
+    return digest("\0".join([cmd, CFG["workers"]["on"] if on_machine() else "", tree, CHANGE.get("BH_BASE", ""), changed])) if tree else ""
 
 
 def load_passes():
@@ -537,6 +564,9 @@ def settings(spec, here=None):
     for key in ("base", "land", "isolation", "after"):
         if spec.one(key):
             s[key] = spec.one(key)
+    s["on"] = spec.one("on") or epic.get("on") or CFG["workers"]["on"]
+    if s["on"] != "local" and s["on"] not in CFG["machine"]:
+        die(f"{spec.name}: works on {s['on']!r}, but there is no [machine.{s['on']}] in {REL}/config.toml")
     here = here or branch_of()
     s["base"] = s["base"] or here
     if s["land"] not in ("commit", "push", "pr"):
@@ -546,8 +576,10 @@ def settings(spec, here=None):
     if s["isolation"] not in ("auto", "shared", "worktree"):
         die(f"{spec.name}: isolation must be auto, shared or worktree, not {s['isolation']!r}")
     if s["isolation"] == "auto":
-        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here else "shared"
+        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here or s["on"] != "local" else "shared"
     if s["isolation"] == "shared":
+        if s["on"] != "local":
+            die(f"{spec.name}: a worker on a machine needs a branch of its own; set isolation to auto or worktree")
         if s["land"] == "pr":
             die(f"{spec.name}: land = pr needs isolation = worktree (a bead's pull request is its own branch)")
         if s["base"] != here:
@@ -730,6 +762,8 @@ def cmd_status(a=None):
         for base in sorted({*load_full(), CFG["git"]["base"] or branch_of()}):
             if git_ok("rev-parse", "--verify", "-q", f"refs/heads/{base}"):
                 print(full_line(base))
+    if (HERE / "machines.json").exists() and machines().line():
+        print(machines().line())
     reviews = load_reviews()
     asked = proposals(r.specs, r.ids, reviews)
     if not CFG["review"]["required"]:
@@ -849,8 +883,9 @@ def gate_rule():
             "affect, and say in your report which ones you did not run.")
 
 
-def cmd_start(a):
-    r = Run()
+def prepare(r, name):
+    """Checks that the bead can start and makes its worktree. Returns its settings."""
+    a = argparse.Namespace(name=name)
     spec, issue = r.spec(a.name), r.issue(a.name)
     state = r.state(a.name)
     if state in ("landed", "to-land"):
@@ -890,7 +925,23 @@ def cmd_start(a):
                     print(f"stacked on {d} ({db['branch']}), whose pull request is not merged yet", file=sys.stderr)
     if state == "ready":
         journal(a.name, "started")
-    rules = {
+    return s
+
+
+def cmd_start(a):
+    r = Run()
+    s = prepare(r, a.name)
+    if s["on"] != "local":
+        print(f"{a.name} works on a machine ([machine.{s['on']}]). Start no worker for it here. Run this in the background; it ends with "
+              f"the worker's report:\n\n  {REL}/bh work {a.name}")
+        return
+    print(prompt(r, a.name, s))
+
+
+def prompt(r, name, s, workdir=None, harness=None, bd=None, rules=None):
+    """The worker's prompt. The paths are those of the machine it works on."""
+    a, spec, issue, wd = argparse.Namespace(name=name), r.spec(name), r.issue(name), workdir or s["workdir"]
+    rules = rules or {
         "shared": "Several workers share this checkout, each owning different paths. Do not commit, stash, "
                   "reset, or switch branches: the orchestrator commits your paths when it lands the bead.",
         "worktree": f"This worktree and its branch `{s['branch']}` are yours alone. Commit on it as you go. "
@@ -898,14 +949,14 @@ def cmd_start(a):
     }[s["isolation"]]
     text = (HERE / "worker.md").read_text()
     fill = {"BEAD_ID": issue["id"], "BEAD_NAME": a.name, "PROJECT": CFG["project"], "ROOT": str(ROOT),
-            "WORKDIR": str(wd), "HARNESS": str(HERE), "BRANCH": s["branch"], "BASE": s["base"],
+            "WORKDIR": str(wd), "HARNESS": harness or str(HERE), "BRANCH": s["branch"], "BASE": s["base"],
             "GIT_RULES": rules, "OWNS": ", ".join(f"`{o}`" for o in spec.owns) or "(none listed)",
             "GATE_RULE": gate_rule(),
             "VERIFY": "\n".join(f"   - `{v}`" for v in spec.verify) or "   - (the spec's Prove: section)",
-            "BD": "bd" if not CFG["beads_dir"] else f"BEADS_DIR={shlex.quote(ENV['BEADS_DIR'])} bd"}
+            "BD": bd or "bd" if bd or not CFG["beads_dir"] else f"BEADS_DIR={shlex.quote(ENV['BEADS_DIR'])} bd"}
     for k, v in fill.items():
         text = text.replace("{{" + k + "}}", v)
-    print(text)
+    return text
 
 
 # ---------------------------------------------------------------- ownership, verify
@@ -984,7 +1035,7 @@ def cmd_verify(a):
     r = Run()
     s = settings(r.spec(a.name))
     Attempt.begin(a.name, "verify", also=a.also)
-    with recorded_as("passed", "failed"):
+    with recorded_as("passed", "failed"), machines().checks_of(a.name, s, done=False):
         if not verify(r, a.name, s, a.also):
             sys.exit(1)
     print(f"verify {a.name}: ok")
@@ -1132,8 +1183,16 @@ def cmd_land(a):
     if red and a.while_red:
         journal(name, "lands while the whole suite is red", a.while_red)
     Attempt.begin(name, "land", also=a.also, accept=a.accept or "", no_verify=a.no_verify, base=s["base"], land=s["land"])
-    with recorded_as("landed", "refused"):
+    with recorded_as("landed", "refused"), contextlib.nullcontext() if a.no_verify else machines().checks_of(name, s):
         land(a, r, name, spec, issue, s)
+    if CFG["machine"]:
+        for m, x in machines().look().items():
+            if name in x["beads"]:
+                machines().release(name, m)
+        # Nothing is left to do for the machines. A continuous run files more.
+        r = Run()
+        if not CFG["loop"]["continuous"] and all(r.landed(n) for n in r.beads()):
+            machines().clean()
 
 
 def land(a, r, name, spec, issue, s):
@@ -1494,7 +1553,7 @@ def cmd_config(a):
         spec = Run().spec(a.name)
         s = settings(spec)
         print(f"{a.name}: works against {s['base']} · lands by {s['land']} · {s['isolation']} "
-              f"· branch {s['branch']} · in {s['workdir']}")
+              f"· branch {s['branch']} · in {s['workdir']}" + (f" · worker on {s['on']}" if s["on"] != "local" else ""))
         print(f"owns: {', '.join(spec.owns) or '(nothing)'}\nverify: {spec.verify or '(none)'}")
         return
     print(json.dumps(CFG, indent=2))
@@ -1591,6 +1650,12 @@ def cmd_doctor(a):
         notes.append(f"{n}: " + ("not seeded" if not CFG["review"]["required"] else
                      {"proposed": "waits for review", "changes": "the person asked for changes", "rejected": "rejected",
                       "accepted": "accepted, not created yet"}[v]))
+    for n, k in machines().kinds().items():
+        problems += machines().problems(n, k)
+    used = {CFG["workers"]["on"], *(e.get("on", "local") for e in CFG["epic"].values()), *(s.one("on") or "local" for s in sp.values())} - {"local"}
+    problems += [f"[machine.{n}] is used but not in {REL}/config.toml" for n in sorted(used - set(CFG["machine"]))]
+    if used and (ROOT / ".gitmodules").exists():
+        notes.append("workers on machines get the repository without its submodules; give beads that need them `On: local`")
     g = CFG["gates"]
     for s in sp.values():
         for v in s.verify if s.name not in done else []:
@@ -1653,6 +1718,11 @@ def main():
         (["--port"], {"type": int, "default": 0}),
         (["--serve"], {"action": "store_true", "help": argparse.SUPPRESS}))
     add("start", cmd_start, NAME)
+    add("work", lambda a: machines().cmd_work(a), NAME, (["--stop"], {"action": "store_true", "help": "stop its worker"}))
+    add("machines", lambda a: machines().cmd_machines(a),
+        (["what"], {"nargs": "?", "default": "list", "choices": ["list", "try", "clean", "remove", "forget"]}), (["name"], {"nargs": "?"}),
+        (["--force"], {"action": "store_true", "help": "also those whose work is not back yet"}),
+        (["--keep"], {"action": "store_true", "help": "try: do not remove the machine afterwards"}))
     add("verify", cmd_verify, NAME, ALSO)
     add("ownership", cmd_ownership, NAME)
     add("land", cmd_land, NAME, ALSO,
@@ -1684,6 +1754,8 @@ def main():
         if hasattr(a, key):
             setattr(a, key, [x.strip() for v in getattr(a, key) for x in v.split(",") if x.strip()])
     a.fn(a)
+    if a.cmd == "ship" and CFG["machine"]:
+        machines().clean()
 
 
 if __name__ == "__main__":
