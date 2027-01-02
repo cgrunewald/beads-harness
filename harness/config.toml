@@ -50,6 +50,26 @@ reuse = false           # true: a check that passed here in the last day on exac
                         # A pass from `bh verify` counts, whoever ran it.
 timeout = 0             # minutes until a check is stopped and has failed. 0 = never
 
+[workers]
+on = "local"            # where workers run: "local", or the name of a [machine.<name>] below.
+                        # An epic can say on = "...", a spec `On: ...`.
+
+# Machines for workers, from any provider with a command line. bh makes them when a
+# bead needs one, uses them for bead after bead, and removes the ones it made when the
+# run ends. The beads-harness-init skill fills this in and has examples.
+# [machine.vm]
+# create = "my-cloud create {machine}"          # ends when it exists
+# run = "my-cloud ssh {machine} -- {command}"   # passes stdin and stdout on; no terminal (-t)
+# destroy = "my-cloud delete {machine} --yes"   # must not ask
+# hosts = ["box1"]      # instead of create and destroy: machines that are there and stay
+# agent = "claude -p"   # reads its prompt on stdin there. Nobody can answer permission questions.
+# setup = ["scripts/worker-setup.sh"]   # once per machine, in a checkout of the project
+# max = 2               # machines at once
+# slots = 1             # beads at once on each
+# reuse = true          # false: a new machine for every bead
+# checks = "here"       # where `bh land` runs Verify: and the gates. "machine": on the bead's machine
+# timeout = 0           # minutes until a worker is stopped. 0 = never
+
 [review]
 required = true         # a spec becomes a bead only after the person accepts it on the
                         # page `bh review` opens; self-filed beads too. false: `bh seed`

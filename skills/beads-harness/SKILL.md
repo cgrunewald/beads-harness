@@ -25,7 +25,7 @@ Every command is safe to run again.
    ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" | grep beads-harness
    ```
 
-   If `bd` runs and eight `beads-harness*` skills are listed, skip to
+   If `bd` runs and nine `beads-harness*` skills are listed, skip to
    section 2.
 2. Clone the harness and install. The clone must stay: the skills are
    symlinks into it.
@@ -42,7 +42,7 @@ Every command is safe to run again.
    <https://github.com/gastownhall/beads> first, then run it again.
 3. On a managed machine that only runs binaries from certain paths, set
    `BEADS_HARNESS_HOME` to a path inside one before step 2.
-4. Check: `bd --version` prints a version, and step 1 lists eight skills.
+4. Check: `bd --version` prints a version, and step 1 lists nine skills.
    Skills linked during a session may not load until the next one. Until
    then, read them from `$BEADS_HARNESS_HOME/skills/<name>/SKILL.md`.
 5. To update later: run step 2 again. To remove: delete the
@@ -55,6 +55,7 @@ Work through these in order, in the project you want to build.
 | Step | The person says | Skill | Done when |
 | --- | --- | --- | --- |
 | 1 | "Set up the beads harness here." | `beads-harness-bootstrap` | `harness/bh doctor` reports 0 problems |
+| 1a | "Run the workers on VMs." (only if wanted) | `beads-harness-init` | `harness/bh machines try` says ok to every line |
 | 2 | "Bead out <goal or design doc>." | `beads-harness-plan` | `harness/bh status` shows a first wave several beads wide |
 | 3 | "Run the harness." | `beads-harness-run` | every bead landed, the demo passes, it is shipped |
 | 3a | (each closed bead) | `beads-harness-verify` | `harness/bh land NAME` succeeded |
@@ -129,6 +130,7 @@ this before starting workers; do not decide it bead by bead in prose.
 | "this epic works on feature/y and just pushes" | `[epic.y]` `base = "feature/y"`, `from = "main"`, `land = "push"`; each of its specs gets `Epic: y` |
 | "...and a PR for the epic when it's done" | add `pr = true`, `into = "main"` to `[epic.y]`; then `harness/bh ship --epic y` |
 | "workers keep stepping on each other" | `[git]` `isolation = "worktree"` |
+| "run the workers on VMs / in containers / on that server" | `[workers]` `on` and a `[machine.<name>]` (`beads-harness-init`) |
 | "run the full test suite before anything lands" | `[gates]` `check = ["make test"]` |
 | "the tests take too long per bead" / "only run what the change affects" | `[gates]` `check` = lint, build and the affected tests, `full = ["make test"]` (`beads-harness-plan` 2a, `relevant-tests` skill) |
 | "add our commit trailer" | `[git]` `trailer = "Co-Authored-By: ..."` |
@@ -175,6 +177,7 @@ All keys:
 | `[gates] full`, `full_every` | list of commands, number | The whole suite, run by `bh full` beside the landings; due after that many commits. Once red, nothing lands until it is fixed. Empty: there is none. |
 | `[gates] reuse` | `false`, `true` | Do not repeat a check that passed here in the last day on exactly the same content. |
 | `[gates] timeout` | minutes, `0` | Stop a check after this long; it has failed. `0`: never. |
+| `[workers] on`, `[machine.<name>]` | `local` or a name; commands | Where workers run, and how to make, use and remove such a machine (`beads-harness-init`). Also `on` in an epic and an `On:` spec header. |
 | `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |
 | `[loop]` | `continuous`, `max_filed`, `max_open`, `goal` | The self-filing loop and its budget. |
 | `[measure.<name>]` | `cmd`, `better`, `target`, `ratchet` | A number the run tracks; with `ratchet`, landings may not make it worse. |
@@ -187,7 +190,7 @@ Spec headers (the lines under the `# title`, before the first blank line):
 | `Owns:` | Paths the bead may change, in backticks. A trailing `/` owns the directory. |
 | `Deps:` | Spec names it waits for, or `none`. |
 | `Verify:` | A command `bh land` re-runs. One per line; repeat the header for more. |
-| `Epic:`, `Base:`, `Land:`, `Isolation:`, `After:`, `Priority:` | Per-bead overrides. |
+| `Epic:`, `Base:`, `Land:`, `Isolation:`, `After:`, `On:`, `Priority:` | Per-bead overrides. |
 
 Things to know:
 
@@ -212,6 +215,8 @@ Run `source harness/env.sh` first in every shell.
 | --- | --- |
 | `harness/bh status` | What to land, what is ready, in progress, waiting for the person. |
 | `harness/bh start NAME` | Prepare the bead's workdir and print its worker prompt. A new worktree starts from the base fast-forwarded to the remote, plus the branch of each dependency whose pull request is still open. |
+| `harness/bh work NAME` | Run the bead's worker on a machine and bring its work back. In the background, in place of a worker here. |
+| `harness/bh machines [try\|clean]` | The machines `bh` has; prove the settings with one; remove them. |
 | `harness/bh land NAME` | Ownership, `Verify:` commands, gates; then commit, merge, push or pull request. |
 | `harness/bh block NAME --note Q` | Park a bead on a question for the person (`unblock` to resume). |
 | `harness/bh review [--wait]` | Open the page where the person accepts proposed beads and follows progress and evidence. `--wait` returns their verdicts; `--stop` ends the server. |

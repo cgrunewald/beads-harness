@@ -31,7 +31,7 @@ fi
 if [ "${1:-}" = project ]; then
   dest=${2:-.}/harness
   mkdir -p "$dest/beads"
-  for f in bh review.py review.html seed status check-ownership commit-bead README.md; do
+  for f in bh machines.py review.py review.html seed status check-ownership commit-bead README.md; do
     cp "$here/harness/$f" "$dest/$f"
   done
   cp "$here"/harness/beads/_*.md "$dest/beads/"

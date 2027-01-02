@@ -19,6 +19,8 @@ One command does everything: `harness/bh` (`harness/bh --help`).
 | `ids.json`, `measures.json` | Written by `bh`: bead ids, recorded measures. |
 | `review.py`, `review.html` | The page `bh review` opens. |
 | `full.json` | Written by `bh full`: the last commit the whole suite was green on, and a red run since. |
+| `machines.py` | Workers on other machines: `bh work`, `bh machines`. |
+| `machines.json` | Written by `bh`: the machines it has. Not in git. Do not delete it while machines are up. |
 | `reviews.json` | The person's verdict on each spec. Only the review page writes it. |
 | `evidence/` | What `bh verify` and `bh land` ran and saw. Not in git. |
 
@@ -54,6 +56,9 @@ the agent. The same page shows progress and evidence.
 | A pull request per bead | `[git] land = "pr"` (or `Land: pr` in one spec) |
 | One epic on its own feature branch | `[epic.x] base = "feature/x"`, `land = "push"`; specs say `Epic: x` |
 | Each worker in its own worktree | `[git] isolation = "worktree"` |
+
+Workers can run on other machines: `[workers]` and `[machine.<name>]` in
+`config.toml`, then `harness/bh work NAME`.
 
 Rules that keep it reliable:
 
