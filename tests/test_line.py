@@ -323,7 +323,7 @@ class Generated(Line):
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wd("02-b")), before)
         self.assertEqual(self.git("status", "--porcelain", cwd=self.wd("02-b")), "")
 
-    def test_the_worker_is_told(self):
+    def test_the_worker_is_told_the_command(self):
         self.assertIn("Never mend a generated file by hand (`gen/`)", self.bh("start", "01-a").stdout)
 
 
