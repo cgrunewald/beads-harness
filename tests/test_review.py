@@ -333,6 +333,27 @@ class Page(Project):
         _, d = self.http("/api/bead?name=01-a")
         self.assertEqual([e["text"].split()[0].strip(":") for e in d["timeline"]], ["created", "started", "closed", "landed"])
 
+    def test_text_shared_by_many_proposals_is_told_apart(self):
+        rules = "Decided for all:\n- sixteenths\n- one tolerance"
+        for n in ("01-a", "02-b", "03-c"):
+            self.spec(n, body=f"Only {n}.\n\n{rules}")
+        self.spec("04-d", body="Alone.")
+        self.serve()
+        self.state()
+        _, d = self.http("/api/bead?name=01-a")
+        self.assertEqual(d["own"], "Only 01-a.")
+        self.assertEqual(d["shared"], [{"text": rules, "beads": 3}])
+        _, d = self.http("/api/bead?name=04-d")
+        self.assertEqual((d["own"], d["shared"]), ("Alone.", []))
+
+    def test_beads_say_when_something_last_happened(self):
+        self.spec("01-a"); self.spec("02-b")
+        self.accept_all()
+        self.bh("start", "01-a")
+        s = self.state()
+        self.assertRegex(s["01-a"]["since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
+        self.assertEqual(s["02-b"]["since"], "")
+
     def test_waves_follow_the_dependencies(self):
         self.spec("01-a"); self.spec("02-b", deps="01-a"); self.spec("03-c", deps="01-a, 02-b")
         self.serve()

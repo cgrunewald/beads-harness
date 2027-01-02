@@ -58,13 +58,23 @@ def running(pid):
         return True
 
 
+def journal():
+    """The run's log: (time, bead, what happened), oldest first."""
+    text = bh.JOURNAL.read_text() if bh.JOURNAL.exists() else ""
+    return [(f"{d}T{t}", who, what) for d, t, who, what in
+            re.findall(r"^- (\d{4}-\d\d-\d\d) (\d\d:\d\d) (\S+) (.*)$", text, re.M)]
+
+
+def blocks(spec):
+    """The spec's paragraphs and lists, without its header lines."""
+    lines = spec.body.splitlines()
+    while lines and (not lines[0].strip() or (re.match(r"^[A-Z][A-Za-z-]*:", lines[0]) and not lines[0].startswith("Prove:"))):
+        lines.pop(0)
+    return [b.strip("\n") for b in re.split(r"\n\s*\n", "\n".join(lines)) if b.strip()]
+
+
 def timeline(name, issue):
-    out = []
-    if bh.JOURNAL.exists():
-        for line in bh.JOURNAL.read_text().splitlines():
-            m = re.match(r"^- (\d{4}-\d\d-\d\d) (\d\d:\d\d) (\S+) (.*)$", line)
-            if m and m.group(3) == name:
-                out.append({"at": f"{m.group(1)}T{m.group(2)}", "text": m.group(4)})
+    out = [{"at": at, "text": what} for at, who, what in journal() if who == name]
     for key, text in (("created_at", "created"), ("closed_at", "closed by its worker")):
         if issue and issue.get(key):
             when = datetime.datetime.fromisoformat(issue[key].replace("Z", "+00:00")).astimezone()
@@ -117,6 +127,7 @@ class Board:
                 wave[n] = 1 + max([depth(d, trail + (n,)) for d in deps[n]], default=0)
             return wave[n]
 
+        since = {who: at for at, who, _ in journal()}
         out = []
         for n, s in sp.items():
             rec = reviews["beads"].get(n) or {}
@@ -124,7 +135,7 @@ class Board:
                  "epic": s.epic, "from": s.one("from"), "self_filed": s.one("filed") == "self", "id": ids.get(n, ""),
                  "hash": bh.digest(s.text), "comment": rec.get("comment", ""),
                  "edited": bool(rec) and rec["hash"] != bh.digest(s.text), "was": rec.get("state", ""),
-                 "told": rec.get("told", False),
+                 "since": since.get(n, ""), "told": rec.get("told", False),
                  "problems": [t for k, names, t in found if k == "problem" and n in names],
                  "notes": [t for k, names, t in found if k == "note" and n in names],
                  "question": "", "left": "", "waits": [], "pr": "", "pr_state": "", "last": None}
@@ -159,7 +170,9 @@ class Board:
 
     def bead(self, name):
         with self.lock:
-            board = next((b for b in self.read()["beads"] if b["name"] == name), None)
+            # The page reads the state every few seconds; opening a bead does not wait for that.
+            data = self.data if self.data and time.time() - self.at < 15 else self.read()
+            board = next((b for b in data["beads"] if b["name"] == name), None)
             sp = bh.specs()
             if not board or name not in sp:
                 raise Refuse(404, f"There is no bead named {name}.")
@@ -169,6 +182,14 @@ class Board:
             rec = bh.load_reviews()["beads"].get(name) or {}
             diff = "" if not rec else "\n".join(difflib.unified_diff(
                 rec["text"].splitlines(), spec.text.splitlines(), "when you reviewed it", "now", lineterm="", n=2))
+            # Rules pasted into many specs are read once, not in each of them.
+            count = {}
+            for n in bh.proposals(sp):
+                for text in set(blocks(sp[n])):
+                    count[text] = count.get(text, 0) + 1
+            mine = blocks(spec)
+            shared = [{"text": t, "beads": count[t]} for t in mine if count.get(t, 0) > 2]
+            own = "\n\n".join(t for t in mine if count.get(t, 0) <= 2)
             files, lands = [], ""
             try:
                 s = bh.settings(spec)
@@ -178,7 +199,7 @@ class Board:
                     files = [f for f in bh.changed_files(s) if spec.owned(f)]
             except SystemExit:
                 pass
-            return {"name": name, "hash": bh.digest(spec.text), "text": spec.text, "body": spec.body, "diff": diff,
+            return {"name": name, "hash": bh.digest(spec.text), "text": spec.text, "own": own, "shared": shared, "diff": diff,
                     "lands": lands, "files": files, "attempts": attempts(name), "timeline": timeline(name, issue),
                     "report": (issue or {}).get("close_reason") or "", "worker_notes": (issue or {}).get("notes") or ""}
 

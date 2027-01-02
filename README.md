@@ -49,18 +49,20 @@ In your project, ask your agent, one step at a time:
 
 ## Review before anything is created
 
-![The review page: beads by wave on the left, one bead's checks and its worker's report on the right](docs/review.png)
+![The review page: the list of running beads on the left, one bead's checks and its worker's report on the right](docs/review.png)
 
 A spec is a proposal until you accept it. `harness/bh review` opens a local
-page with every proposed bead in its place in the graph. Accept it, reject it,
+page with every proposed bead, in the order they build on each other. Rules
+that many specs repeat are folded into one place. Accept it, reject it,
 edit it, or say what should change. "Create beads" makes the accepted ones and
 hands the rest, with your comments, to the agent waiting in
 `bh review --wait`. Beads the agent files for itself wait for you too. If a
 spec changes after you accept it, it needs a new look, and the page shows
 the difference.
 
-The same page then follows the run: what is ready, in progress, landed or
-waiting for your answer. For each bead it keeps apart what the harness checked
+The other views follow the run: **Running** (questions for you first),
+**Landed** (newest first, with search) and **Map** (how the unfinished beads
+depend on each other). For each bead it keeps apart what the harness checked
 (each command, its exit code and output, the commit and its files) and what
 the worker says.
 
