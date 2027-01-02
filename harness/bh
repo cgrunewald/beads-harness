@@ -18,7 +18,8 @@
   bh measure [--record]     run the measures in config.toml
   bh full [--bisect]        the whole suite ([gates] full) on the base branch, in its own
                             worktree; --bisect finds the commit that turned it red
-  bh times                  where the checks' time went, by command, from the evidence
+  bh times [--days N]       where the checks' time went, from the evidence, and the workers'
+                            own, from their session logs
   bh ship [--epic E]        push the base branch and open its pull request
   bh journal [N | add TXT]  the run's log
   bh config [NAME]          the settings in effect, for the run or for one bead
@@ -60,6 +61,7 @@ DEFAULTS = {
     },
     "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
     "generated": {"paths": [], "cmd": ""},
+    "times": {"logs": []},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
     "workers": {"on": "local", "budget": 0, "warn_after": 12},
@@ -1655,7 +1657,7 @@ def bisect(base, a):
 
 
 def cmd_times(a):
-    """Every check in the evidence, by command: where the time went."""
+    """Every check in the evidence, by command, then the sessions' own commands: where the time went."""
     rows = {}
     for path in EVIDENCE.glob("*/2*.json"):
         for c in json.loads(path.read_text())["checks"]:
@@ -1668,6 +1670,10 @@ def cmd_times(a):
     for (kind, cmd), r in sorted(rows.items(), key=lambda x: -sum(x[1]["s"]))[:a.top]:
         s = sorted(r["s"]) or [0]
         print(f"{sum(s) / (total or 1):6.0%} {len(r['s']):7} {r['failed']:7} {r['reused']:7} {s[len(s) // 2]:9.0f} {s[-1]:7.0f}  {kind}: {' '.join(cmd.split())[:100]}")
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    import sessions
+    sys.dont_write_bytecode = keep
+    sessions.report(sys.modules[__name__], a.days, a.top)
 
 
 def cmd_ship(a):
@@ -1980,7 +1986,8 @@ def main():
     add("full", cmd_full, (["--epic"], {"default": ""}), (["--again"], {"action": "store_true"}),
         (["--bisect"], {"action": "store_true"}), (["--cmd"], {"dest": "only", "help": "bisect with this command instead: the failing test alone"}),
         (["--good"], {"metavar": "COMMIT"}))
-    add("times", cmd_times, (["--top"], {"type": int, "default": 15}))
+    add("times", cmd_times, (["--top"], {"type": int, "default": 15}),
+        (["--days"], {"type": float, "default": 7, "help": "how far back to read session logs"}))
     add("ship", cmd_ship, (["--epic"], {}), (["--title"], {}), (["--force"], {"action": "store_true"}))
     add("block", cmd_block, NAME, (["--note"], {"required": True}))
     add("unblock", cmd_unblock, NAME, (["--note"], {}))

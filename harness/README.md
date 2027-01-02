@@ -19,6 +19,7 @@ One command does everything: `harness/bh` (`harness/bh --help`).
 | `ids.json`, `measures.json` | Written by `bh`: bead ids, recorded measures. |
 | `review.py`, `review.html` | The page `bh review` opens. |
 | `full.json` | Written by `bh full`: the last commit the whole suite was green on, and a red run since. |
+| `sessions.py` | Reads the workers' session logs for `bh times`. |
 | `machines.py` | Workers on other machines: `bh work`, `bh machines`. |
 | `machines.json` | Written by `bh`: the machines it has. Not in git. Do not delete it while machines are up. |
 | `reviews.json` | The person's verdict on each spec. Only the review page writes it. |

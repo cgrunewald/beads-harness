@@ -79,8 +79,9 @@ build cache. You own it, not a worker:
   pass" when only the selected ones ran.
 
 If landings queue up or workers wait for the machine, run `harness/bh times`
-first. Then shorten the check at the top of the list (`relevant-tests` skill);
-adding workers makes it worse. Never skip, loosen or delete a test for time.
+first. Its first table is the landings, its second what the workers ran
+themselves, which is often far more. Then shorten the check at the top of the
+list (`relevant-tests` skill); adding workers makes it worse. Never skip, loosen or delete a test for time.
 
 ## Keep moving
 

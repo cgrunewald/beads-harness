@@ -202,7 +202,9 @@ Checks get `$BH_CHANGED` (a file listing the paths the bead changed) and
 [cgrunewald/skills](https://github.com/cgrunewald/skills) has a script that
 turns them into packages for cargo, go and npm or pnpm workspaces, and says how
 to design tests that can be selected. `harness/bh times` shows which checks
-take the time.
+take the time, and what the workers themselves spent theirs on: it reads the
+session logs of Claude Code on this machine, prints only kinds of commands, and
+says how much it cannot explain.
 
 ## The self-filing loop
 
@@ -243,7 +245,7 @@ ratchet = true                     # bh land refuses a bead that lowers it
 | `bh scout` | What to file next. |
 | `bh measure [--record]` | Run the measures. |
 | `bh full [--bisect]` | Run the whole suite on the base branch in its own worktree; find the commit that turned it red. |
-| `bh times` | Where the checks' time went, by command. |
+| `bh times` | Where the checks' time went, and the workers' own, from their session logs. |
 | `bh ship [--epic E]` | Push the base branch and open its pull request; with `land = "pr"`, list the beads' pull requests. |
 | `bh config [NAME]`, `bh doctor`, `bh journal` | Settings, checks, the run's log. |
 
@@ -294,7 +296,7 @@ subagents in parallel (Claude Code).
 ## Tests
 
 `python3 -m unittest discover -s tests` runs the real `bh`, `bd` and git in
-throwaway projects. For one part: `-p test_gates.py`, `-p test_machines.py` or `-p test_review.py`.
+throwaway projects. For one part: `-p test_gates.py`, `-p test_line.py`, `-p test_machines.py` or `-p test_review.py`.
 
 ## License
 

@@ -3,7 +3,7 @@ finished work, stuck-line warnings, the time budget, generated files, links that
 
     python3 -m unittest discover -s tests -p test_line.py
 """
-import json, re, subprocess, time, unittest
+import datetime, json, re, subprocess, time, unittest, unittest.mock
 
 import test_gates
 import test_review as common
@@ -325,6 +325,69 @@ class Generated(Line):
 
     def test_the_worker_is_told(self):
         self.assertIn("Never mend a generated file by hand (`gen/`)", self.bh("start", "01-a").stdout)
+
+
+class Sessions(Line):
+    """bh times on session logs, made here as Claude Code writes them."""
+    def setUp(self):
+        super().setUp()
+        self.logs = self.root.parent / f"{self.root.name}-logs"
+        self.t0 = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=20)
+
+    def log(self, name, *calls, cwd=None, at=""):
+        """calls: (tool, input, start, end) in hours since t0."""
+        cwd = str(cwd or self.root)
+        folder = self.logs / re.sub("[^A-Za-z0-9]", "-", cwd) / at
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = lambda h: (self.t0 + datetime.timedelta(hours=h)).isoformat().replace("+00:00", "Z")
+        lines = []
+        for n, (tool, given, a, b) in enumerate(calls):
+            use = {"type": "tool_use", "id": f"{name}-{n}", "name": tool, "input": given}
+            lines.append((a, {"cwd": cwd, "timestamp": stamp(a), "message": {"content": [use]}}))
+            lines.append((b, {"cwd": cwd, "timestamp": stamp(b), "message": {"content": [{"type": "tool_result", "tool_use_id": use["id"]}]}}))
+        text = "".join(json.dumps(l) + "\n" for _, l in sorted(lines, key=lambda x: x[0]))
+        (folder / f"{name}.jsonl").write_text(text + "not json\n[]\n")
+
+    def times(self, **env):
+        with unittest.mock.patch.dict(common.ENV, {"BH_SESSION_LOGS": str(self.logs), **env}):
+            return self.bh("times").stdout
+
+    def hours(self, out, kind):
+        return float(re.search(r"(?m)^ *\d+% +([\d.]+) +\d* +" + re.escape(kind) + "$", out).group(1))
+
+    def test_hours_by_kind_across_root_worktrees_and_subagents(self):
+        sh = lambda c, a, b, **more: ("Bash", {"command": c, **more}, a, b)
+        self.log("main", sh("cd x && FOO=1 cargo +nightly test -p secret-name 2>&1 | tail", 0, 1),
+                 sh("git -C /else status", 0.5, 1.5))  # side by side: the second adds half an hour
+        self.log("worker", sh("cargo build &", 0, 0, run_in_background=True), sh("until grep -q done log; do sleep 9; done", 0, 2),
+                 cwd=self.root / ".worktrees" / "01-a")
+        self.log("agent-1", sh("while [ ! -e /x ]; do sleep 5; done", 4, 5), at="main/subagents")
+        self.log("other", sh("make world", 0, 9), cwd=f"{self.root}-2")
+        out = self.times()
+        self.assertIn("3 session logs", out)
+        self.assertEqual([self.hours(out, k) for k in ("cargo test", "git status", "cargo build", "waiting, for what is not known")],
+                         [1.0, 0.5, 2.0, 1.0])
+        self.assertIn("sessions alive at once", out)
+        for hidden in ("secret-name", "FOO", "make world", "grep"):
+            self.assertNotIn(hidden, out)
+
+    def test_the_projects_own_checks_have_their_name(self):
+        self.gates('check = ["tools/all-checks --fast"]')
+        self.spec("01-a", verify="tools/prove 01-a")
+        self.log("w", ("Bash", {"command": "cd y; tools/all-checks  --fast > log 2>&1"}, 0, 1), ("Bash", {"command": "tools/prove 01-a"}, 1, 3))
+        out = self.times()
+        self.assertEqual((self.hours(out, "gate: tools/all-checks --fast"), self.hours(out, "a bead's Verify:")), (1.0, 2.0))
+
+    def test_a_log_reached_twice_counts_once_and_silence_is_not_alive(self):
+        self.log("w", ("Bash", {"command": "ls"}, 0, 1), ("Bash", {"command": "ls"}, 6, 7))
+        link = self.logs.parent / f"{self.logs.name}-link"
+        link.symlink_to(self.logs)
+        out = self.times(BH_SESSION_LOGS=f"{self.logs}:{link}")
+        self.assertIn("1 session logs", out); self.assertIn("2.0 h alive", out)
+
+    def test_without_logs_it_says_so(self):
+        self.assertIn("no session logs", self.times(BH_SESSION_LOGS="/nonexistent"))
+        self.assertIn("no session logs", self.times(BH_SESSION_LOGS=""))
 
 
 if __name__ == "__main__":

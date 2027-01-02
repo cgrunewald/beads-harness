@@ -61,6 +61,11 @@ timeout = 0             # minutes until a check is stopped and has failed. 0 = n
 paths = []              # files or folders, such as src/generated/
 cmd = ""                # e.g. "make generate"; runs in the bead's worktree
 
+[times]
+logs = []               # more folders with Claude Code session logs for `bh times`, besides the
+                        # projects folder of CLAUDE_CONFIG_DIR and ~/.claude. ~ and * work.
+                        # BH_SESSION_LOGS in the environment is used in place of all of them.
+
 [workers]
 on = "local"            # where workers run: "local", or the name of a [machine.<name>] below.
                         # An epic can say on = "...", a spec `On: ...`.

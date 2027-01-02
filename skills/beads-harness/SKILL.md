@@ -182,6 +182,7 @@ All keys:
 | `[gates] reuse` | `false`, `true` | Do not repeat a check that passed here in the last day on exactly the same content. |
 | `[gates] timeout` | minutes, `0` | Stop a check after this long; it has failed. `0`: never. |
 | `[generated] paths`, `cmd` | list of paths, command | Files a command makes. When merging the base into a bead's branch conflicts only there, `bh` runs the command and then the checks. |
+| `[times] logs` | list of folders | Where else `bh times` looks for session logs. |
 | `[workers] on`, `[machine.<name>]` | `local` or a name; commands | Where workers run, and how to make, use and remove such a machine (`beads-harness-init`). Also `on` in an epic and an `On:` spec header. |
 | `[workers] budget`, `warn_after` | hours, `0` | The time a worker is told to fit its bead in (it lands the best part whole and leaves the rest); when `bh status` warns of a bead that others wait for. `0`: none. |
 | `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |
@@ -237,7 +238,7 @@ Run `source harness/env.sh` first in every shell.
 | `harness/bh file NAME ...` | Propose a new bead: write its spec. |
 | `harness/bh scout` | What to file next: goal, measures, what beads left behind, budget. |
 | `harness/bh full [--bisect]` | The whole suite on the base branch, in its own worktree. Run it in the background when it is due. `--bisect [--cmd TEST]` finds the commit that turned it red. |
-| `harness/bh times` | Where the checks' time went, by command. |
+| `harness/bh times` | Where the checks' time went at landing, then the sessions' own hours by kind of command, what is unexplained, and how many were alive per day (`--days N`). |
 | `harness/bh ship` | Push the base branch and open its pull request. When every bead went out as its own pull request (`land = "pr"`), it lists them with their state instead and pushes nothing. |
 | `harness/bh config [NAME]` | Settings in effect; for one bead: its branch, landing, workdir. |
 | `harness/bh doctor` | Check the setup and the specs. Also notes when the project's `harness/bh` is behind the installed one (`~/.beads-harness/install.sh project .` updates it). |
