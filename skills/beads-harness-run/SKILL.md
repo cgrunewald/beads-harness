@@ -41,7 +41,8 @@ If `harness/bh` is missing, the project has an older harness: update it with
 2. Workers run in the background. Do not poll them.
 3. When a worker reports: `beads-harness-verify` on its bead, which ends in
    `harness/bh land NAME`. A bead counts for its dependents only when it has
-   landed, so land promptly.
+   landed, so land promptly. With `[git] after = "close"` dependents start
+   before that, stacked on its branch: `status` says on what, and that lands first.
 4. After each landing, start what it made ready. Do not wait for the wave.
 5. When `harness/bh status` or a landing says the whole suite is due, run
    `harness/bh full` in the background and keep landing meanwhile. See "The

@@ -38,7 +38,8 @@ the agent. The same page shows progress and evidence.
 3. When a worker reports: `harness/bh land NAME`. It checks ownership, runs
    the spec's `Verify:` commands and the gates, then commits, merges, pushes
    or opens a pull request as `config.toml` says. A bead counts for its
-   dependents only once it has landed.
+   dependents only once it has landed; with `[git] after = "close"`, once its
+   worker has closed it.
 4. When `bh status` says the whole suite is due: `harness/bh full` in the
    background. If it is red, nothing else lands until that is fixed.
 5. Queue empty: `harness/bh scout`, file the next beads with `harness/bh file`,

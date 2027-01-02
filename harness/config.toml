@@ -26,6 +26,8 @@ pr = false              # `bh ship` opens one pull request from base into `into`
 into = ""               # "" = the remote's default branch
 draft = false
 after = "land"          # when a bead counts as done for the beads that wait for it:
+                        #   close  once its worker has closed it: dependents start on top of its
+                        #          branch, and cannot land before it. Gives each bead a worktree.
                         #   land   once it has landed (with land = "pr": its pull request is open,
                         #          and dependents stack on its branch)
                         #   merge  with land = "pr": only once its pull request has merged, so

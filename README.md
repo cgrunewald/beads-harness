@@ -120,6 +120,7 @@ uniqueness check once and show the test fails.
 | A feature branch, one pull request at the end | `[git] base = "feature/x"`, `land = "push"`, `pr = true`; then `bh ship` |
 | A pull request per bead | `[git] land = "pr"`, or `Land: pr` in one spec |
 | One epic on its own feature branch, pushed | `[epic.x] base = "feature/x"`, `land = "push"`; specs say `Epic: x` |
+| Start a bead on finished work that has not landed yet | `[git] after = "close"`, or `After: close` in one spec |
 | Each worker in its own worktree and branch | `[git] isolation = "worktree"` |
 
 A bead whose base is not the checked-out branch, or that lands as a pull

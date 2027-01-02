@@ -135,5 +135,61 @@ class Shares(Line):
         self.assertEqual(self.base("01-a/f") + self.base("02-b/f"), "xx")
 
 
+class Stack(Line):
+    """02-b needs 01-a, whose worker is done but which has not landed."""
+    def chain(self, after="close"):
+        self.config('after = "land" ', f'after = "{after}" ')
+        self.spec("01-a"); self.spec("02-b", deps="01-a", verify="cat 01-a/f")
+        self.git("add", "-A"); self.git("commit", "-qm", "setup")
+        self.bh("seed"); self.bh("start", "01-a")
+
+    def done(self):
+        self.put("01-a", "01-a/f", "one\n"); self.put("01-a", "other", "accepted\n"); self.commit("01-a")
+        self.put("01-a", "01-a/late", "not committed by its worker\n")
+        self.close("01-a")
+
+    def test_by_default_a_closed_dependency_does_not_count(self):
+        self.config('isolation = "auto"', 'isolation = "worktree"')
+        self.chain("land"); self.done()
+        self.assertIn("waits for: 01-a", self.bh("start", "02-b", ok=False).stderr)
+
+    def test_it_starts_on_the_closed_beads_work(self):
+        self.chain()
+        self.assertIn("waits for: 01-a", self.bh("start", "02-b", ok=False).stderr)
+        self.done()
+        self.assertRegex(self.bh("status").stdout, r"02-b .*stacked on 01-a, not landed")
+        self.assertIn("starts from the work of 01-a", self.bh("start", "02-b").stdout)
+        self.assertEqual((self.wd("02-b") / "01-a" / "late").read_text(), "not committed by its worker\n")
+
+    def test_it_lands_only_after_what_it_stands_on(self):
+        self.chain(); self.done(); self.bh("start", "02-b")
+        self.put("02-b", "02-b/f", "two\n"); self.commit("02-b")
+        for how in ([], ["--no-verify"]):
+            self.assertIn("stands on 01-a", self.land("02-b", *how, ok=False).stderr)
+        self.assertRegex(self.bh("status").stdout, r"02-b .*stacked on 01-a, not landed")
+        # The landing asked 01-a for a change: 02-b is checked with it.
+        self.put("01-a", "01-a/f", "one, mended\n"); self.commit("01-a")
+        self.closed.add("01-a")
+        self.land("01-a", "--also", "other")
+        self.assertNotIn("stacked", self.bh("status").stdout)
+        self.land("02-b")
+        self.assertIn("mended", self.checks("02-b")[0]["output"])
+        self.assertEqual(self.base("01-a/f") + self.base("02-b/f"), "one, mendedtwo")
+
+    def test_ownership_does_not_blame_it_for_the_work_below(self):
+        self.chain(); self.done(); self.bh("start", "02-b")
+        self.put("02-b", "02-b/f", "two\n"); self.commit("02-b")
+        self.bh("ownership", "02-b")
+        self.put("02-b", "stray", "x"); self.put("02-b", "other", "changed here\n"); self.commit("02-b")
+        said = self.bh("ownership", "02-b", ok=False).stdout
+        self.assertIn(": stray", said); self.assertIn(": other", said)
+
+    def test_it_needs_a_worktree(self):
+        self.config('isolation = "auto"', 'isolation = "shared"')
+        self.config('after = "land" ', 'after = "close" ')
+        self.spec("01-a")
+        self.assertIn("needs a worktree", self.bh("config", "01-a", ok=False).stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

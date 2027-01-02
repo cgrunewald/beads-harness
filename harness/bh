@@ -523,12 +523,22 @@ class Run:
     def done_for(self, name, dep):
         """Whether `dep` counts as done for `name`. A bead counts once it has
         landed; with after = "merge", one that landed as a pull request counts
-        only once that pull request has merged."""
+        only once that pull request has merged; with after = "close", one that
+        its worker closed counts too when `name` can stand on its branch."""
+        mine = settings(self.spec(name))
         if not self.landed(dep):
-            return False
-        if settings(self.spec(name))["after"] != "merge" or settings(self.spec(dep))["land"] != "pr":
+            theirs = settings(self.spec(dep)) if mine["after"] == "close" and self.issue(dep)["status"] == "closed" else {}
+            return theirs.get("isolation") == "worktree" and theirs["base"] == mine["base"] and theirs["workdir"].exists()
+        if mine["after"] != "merge" or settings(self.spec(dep))["land"] != "pr":
             return True
         return self.pr(dep)[1] == "MERGED"
+
+    def stands_on(self, name):
+        """Beads that `name` is stacked on, or would be if it started now, and that have not landed."""
+        i, s = self.issue(name), settings(self.spec(name))
+        if i["status"] == "open" and not s["workdir"].exists():
+            return [d for d in self.deps(name) if not self.landed(d) and self.done_for(name, d)]
+        return [d for d in stack_of(s) if d in self.ids and not self.landed(d)]
 
     def waiting_for(self, name):
         """The dependencies `name` still waits for, each with why."""
@@ -582,16 +592,19 @@ def settings(spec, here=None):
     s["base"] = s["base"] or here
     if s["land"] not in ("commit", "push", "pr"):
         die(f"{spec.name}: land must be commit, push or pr, not {s['land']!r}")
-    if s["after"] not in ("land", "merge"):
-        die(f"{spec.name}: after must be land or merge, not {s['after']!r}")
+    if s["after"] not in ("close", "land", "merge"):
+        die(f"{spec.name}: after must be close, land or merge, not {s['after']!r}")
     if s["isolation"] not in ("auto", "shared", "worktree"):
         die(f"{spec.name}: isolation must be auto, shared or worktree, not {s['isolation']!r}")
     if s["isolation"] == "auto":
-        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here or s["on"] != "local" or spec.shares else "shared"
+        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here or s["on"] != "local" or spec.shares \
+            or s["after"] == "close" else "shared"
     if s["isolation"] == "shared":
         if spec.shares:
             die(f"{spec.name}: Shares: needs a worktree per bead (isolation auto or worktree); in one checkout "
                 f"two workers would write over each other")
+        if s["after"] == "close":
+            die(f"{spec.name}: after = close needs a worktree per bead (isolation auto or worktree): it stands on the other bead's branch")
         if s["on"] != "local":
             die(f"{spec.name}: a worker on a machine needs a branch of its own; set isolation to auto or worktree")
         if s["land"] == "pr":
@@ -604,6 +617,15 @@ def settings(spec, here=None):
         s["branch"] = s["branch"].format(name=spec.name, epic=spec.epic or "run")
         s["workdir"] = ROOT / s["worktrees"] / spec.name
     return s
+
+
+def stack_of(s):
+    """The beads whose unlanded work a bead's branch stands on, each with the commit it
+    took. Kept in git's config of the branch, so it goes when the branch goes."""
+    if s["isolation"] != "worktree":
+        return {}
+    got = git("config", "--get-all", f"branch.{s['branch']}.bhstack", check=False)
+    return dict(line.split(" ", 1) for line in got.splitlines())
 
 
 # ---------------------------------------------------------------- journal
@@ -807,6 +829,8 @@ def cmd_status(a=None):
             if key == "needs-you":
                 notes = (r.issue(n).get("notes") or "").strip().splitlines()
                 extra = "  ? " + (notes[-1] if notes else "")
+            if key in ("ready", "in-progress", "to-land") and r.stands_on(n):
+                extra = f"  (stacked on {', '.join(r.stands_on(n))}, not landed: that lands first)"
             print(f"  {n}  {r.spec(n).title}{extra}")
 
     section("to-land", "to land (closed by its worker, not verified)", f"{REL}/bh land NAME")
@@ -924,21 +948,27 @@ def prepare(r, name):
                 git("worktree", "add", str(wd), s["branch"])
             else:
                 git("worktree", "add", "-b", s["branch"], str(wd), start)
-            # A dependency whose pull request is still open is not in the base yet: stack on it.
+            # A dependency whose pull request is still open, or that is closed and not landed
+            # (after = "close"), is not in the base yet: stack on it.
+            git("config", "--unset-all", f"branch.{s['branch']}.bhstack", check=False)
             for d in r.deps(a.name):
                 db = settings(r.spec(d))
-                if db["land"] != "pr" or git_ok("merge-base", "--is-ancestor", db["branch"], "HEAD", cwd=wd):
+                if not r.landed(d):
+                    commit_work(db, r.spec(d), r.issue(d))
+                    git("config", "--add", f"branch.{s['branch']}.bhstack", f"{d} {git('rev-parse', db['branch'])}")
+                elif db["land"] != "pr":
+                    continue
+                if git_ok("merge-base", "--is-ancestor", db["branch"], "HEAD", cwd=wd):
                     continue
                 if not git_ok("rev-parse", "--verify", "-q", f"refs/heads/{db['branch']}"):
                     continue
-                if pr_state(pr_of(r, d)) == "MERGED":
+                if r.landed(d) and pr_state(pr_of(r, d)) == "MERGED":
                     continue  # squash-merged: its code came in with the base
-                p = run(["git", "merge", "--no-edit", "-q", db["branch"]], cwd=wd, check=False, env=ENV)
-                if p.returncode:
-                    run(["git", "merge", "--abort"], cwd=wd, check=False, env=ENV)
+                if merge_into(wd, db["branch"]):
                     print(f"note: could not stack on {d} ({db['branch']}): merge it by hand in {wd}", file=sys.stderr)
                 else:
-                    print(f"stacked on {d} ({db['branch']}), whose pull request is not merged yet", file=sys.stderr)
+                    print(f"stacked on {d} ({db['branch']}), " + ("whose pull request is not merged yet" if r.landed(d) else
+                          "which has not landed yet"), file=sys.stderr)
     if state == "ready":
         journal(a.name, "started")
     return s
@@ -963,6 +993,9 @@ def prompt(r, name, s, workdir=None, harness=None, bd=None, rules=None):
         "worktree": f"This worktree and its branch `{s['branch']}` are yours alone. Commit on it as you go. "
                     "Never push, never switch branches, never touch another worktree.",
     }[s["isolation"]]
+    below = r.stands_on(name)
+    if below:
+        rules += f" It starts from the work of {', '.join(below)}, which is done but has not landed: build on it, do not change it."
     if spec.shares:
         rules += (f" Other beads change {', '.join(f'`{p}`' for p in spec.shares)} too. Keep your edits there small and do not "
                   f"reorder or reformat what is there: the second of you to land is merged with the first and checked again.")
@@ -986,8 +1019,9 @@ def changed_files(s):
     for line in run(["git", "status", "--porcelain", "-uall"], cwd=wd, env=ENV).stdout.splitlines():
         out.add(line[3:].split(" -> ")[-1].strip('"'))
     if s["isolation"] == "worktree":
-        base = git("merge-base", s["base"], "HEAD", cwd=wd)
-        out |= set(git("diff", "--name-only", base, "HEAD", cwd=wd).splitlines())
+        since = lambda c: set(git("diff", "--name-only", git("merge-base", c, "HEAD", cwd=wd), "HEAD", cwd=wd).splitlines())
+        # What the beads below it changed is not its own: only what differs from them too.
+        out |= set.intersection(since(s["base"]), *(since(c) for c in stack_of(s).values()))
     return sorted(out)
 
 
@@ -1202,6 +1236,9 @@ def land_one(a):
     s = settings(spec)
     if s["isolation"] != "shared" and not s["workdir"].exists():
         die(f"{name}: no worktree at {s['workdir']}; `{REL}/bh start {name}` makes it")
+    below = r.stands_on(name)
+    if below:
+        die(f"{name} not landed: it stands on {', '.join(below)}, which {'has' if len(below) == 1 else 'have'} not landed. Land that first.")
     red = load_full().get(s["base"], {}).get("red")
     if CFG["gates"]["full"] and red and not a.while_red:
         die(f"{name} not landed: the whole suite is red on {s['base']} since {red['commit'][:10]} ({red['cmd']}).\n"
@@ -1265,7 +1302,7 @@ def take_base(s, spec, issue, also=()):
     if git_ok("merge-base", "--is-ancestor", s["base"], "HEAD", cwd=wd):
         return
     commit_work(s, spec, issue, also)
-    print(f"== merging {s['base']} into {s['branch']}, which shares paths with other beads", flush=True)
+    print(f"== merging {s['base']} into {s['branch']}, to check it with what landed since", flush=True)
     files = merge_into(wd, s["base"])
     if files:
         die(f"{spec.name}: merging {s['base']} into {s['branch']} conflicts in:\n{files}\n"
@@ -1275,7 +1312,7 @@ def take_base(s, spec, issue, also=()):
 def land(a, r, name, spec, issue, s):
     wd = s["workdir"]
     shared = s["isolation"] == "shared"
-    if spec.shares:
+    if spec.shares or stack_of(s):
         take_base(s, spec, issue, a.also)
     # Gates run on what will be on the base: here for a shared checkout or a
     # pull request, after the merge otherwise.
