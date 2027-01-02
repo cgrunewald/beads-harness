@@ -12,6 +12,7 @@ small: one reason to fail each, on the smallest input that shows it. They read
 only files under Owns:, or say which others. Break the code once and show a test
 fails.
 
-<Optional headers, under Deps: `Epic: <name>` (uses [epic.<name>] in
+<Optional headers, under Deps: `Shares: <path>` (this bead and others may
+change it at the same time; write it in each), `Epic: <name>` (uses [epic.<name>] in
 config.toml), `Base: <branch>`, `Land: commit|push|pr`, `Priority: 0-4`.
 Delete this paragraph.>

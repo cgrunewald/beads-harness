@@ -267,6 +267,9 @@ subagents in parallel (Claude Code).
   drift the way prose does.
 - A walking skeleton in wave 1, so integration gaps show up early.
 - Disjoint ownership, checked by `bh doctor` and `bh land`, and one commit per bead.
+- A shared path is not a dependency. Two beads that both add to one folder say
+  `Shares:` and run together; the second to land is checked with the first
+  merged. Chained with `Deps:` they would be a line with one worker.
 - Shared manifests and schemas belong to the orchestrator; dependencies are
   resolved before the wave that needs them.
 - Product decisions that cross beads are settled before wave 1.

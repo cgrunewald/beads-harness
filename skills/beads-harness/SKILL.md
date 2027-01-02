@@ -100,6 +100,7 @@ What you do when a command refuses:
 | `waits for: X (pull request open, waits for its merge: URL)` | `after = "merge"`: get URL reviewed and merged, then `bh status`. |
 | `is in_progress` on `land` | The worker has not closed it. Wait for its report, or `land NAME --close "<report>"` if you finished it yourself. |
 | `outside NAME's paths: F` | Accept the file with `land NAME --also F`, or move the change to the bead that owns it. |
+| `can run at the same time and both own P` on `doctor` | `Shares: P` in both specs. A `Deps:` only if one builds on the other. |
 | `verify failed` / `gate failed` | Send the output to the worker. Never weaken the command. |
 | `conflicts in:` | In the worktree it names: merge the base, resolve, re-run the proof, land again. |
 | `the whole suite is red` | Find the cause (`harness/bh full --bisect`), fix or revert it, land that with `--while-red "<why>"`, then `harness/bh full`. |
@@ -168,7 +169,7 @@ All keys:
 | --- | --- | --- |
 | `[git] base` | branch, `""` | Branch beads work against. `""` is the branch checked out now. |
 | `[git] land` | `commit`, `push`, `pr` | Commit on base; commit and push base; or push the bead's branch and open a pull request against base. |
-| `[git] isolation` | `auto`, `shared`, `worktree` | `shared`: all workers in this checkout. `worktree`: a worktree and branch per bead under `.worktrees/`. `auto`: shared unless the bead lands as a pull request or its base is not checked out here. |
+| `[git] isolation` | `auto`, `shared`, `worktree` | `shared`: all workers in this checkout. `worktree`: a worktree and branch per bead under `.worktrees/`. `auto`: shared unless the bead lands as a pull request, has `Shares:`, or its base is not checked out here. |
 | `[git] after` | `land`, `merge` | When a bead counts as done for its dependents: once landed, or (for a pull request) once merged. Also an `After:` spec header. |
 | `[git] pr`, `into`, `draft` | bool, branch, bool | `bh ship` opens one pull request from base into `into` (default: the remote's default branch). Not a draft unless `draft = true`. |
 | `[git] remote`, `branch`, `trailer` | | Remote name; bead branch name (`bead/{name}`); last line of each commit. |
@@ -188,7 +189,8 @@ Spec headers (the lines under the `# title`, before the first blank line):
 | Header | Meaning |
 | --- | --- |
 | `Owns:` | Paths the bead may change, in backticks. A trailing `/` owns the directory. |
-| `Deps:` | Spec names it waits for, or `none`. |
+| `Shares:` | Paths the bead may change while other beads change them too. Each of them says so. They get worktrees, and the second to land is merged with the first before its `Verify:` runs. |
+| `Deps:` | Spec names it waits for, or `none`. Only when it builds on them. |
 | `Verify:` | A command `bh land` re-runs. One per line; repeat the header for more. |
 | `Epic:`, `Base:`, `Land:`, `Isolation:`, `After:`, `On:`, `Priority:` | Per-bead overrides. |
 
@@ -236,7 +238,7 @@ Run `source harness/env.sh` first in every shell.
 
 1. Settle the decisions that cross beads before wave 1.
 2. Wave 1 is compiling interfaces and a walking skeleton.
-3. Every bead owns paths no other running bead owns. Shared manifests,
+3. Every bead owns paths no other running bead owns, or both say `Shares:`. Shared manifests,
    lockfiles, and schemas belong to the orchestrator.
 4. Every spec says how to prove the bead, including breaking the code once
    to show a test fails.

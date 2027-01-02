@@ -67,6 +67,9 @@ Rules that keep it reliable:
 - A landing tests what the bead can affect (`[gates] check`); the whole suite
   (`[gates] full`) runs beside the landings. `harness/bh times` shows where the
   checks' time went.
+- A path that several beads change is no reason for a dependency: write
+  `Shares:` with the path in each of them. They run together in worktrees, and
+  the second to land is merged with the first and proved again.
 - Shared files (manifests, lockfiles, schemas) belong to the orchestrator.
 - Settle product decisions before wave 1; park later ones with `bh block`.
 - Never chain commit, merge and push by hand: `bh land` stops at the first

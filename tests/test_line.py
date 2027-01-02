@@ -1,0 +1,139 @@
+"""End-to-end tests of what keeps a run from becoming one long line: shared paths, stacking on
+finished work, stuck-line warnings, the time budget, generated files, links that seed made.
+
+    python3 -m unittest discover -s tests -p test_line.py
+"""
+import json, subprocess, time, unittest
+
+import test_gates
+import test_review as common
+
+setUpModule, tearDownModule = common.setUpModule, common.tearDownModule
+
+
+class Line(test_gates.Gates):
+    def header(self, name, *lines):
+        """Adds header lines under a spec's Deps: line."""
+        f = self.h / "beads" / f"{name}.md"
+        f.write_text(f.read_text().replace("\nVerify:", "".join(f"\n{l}" for l in lines) + "\nVerify:", 1))
+
+    def wd(self, name):
+        return self.root / ".worktrees" / name
+
+    def put(self, name, path, text):
+        f = self.wd(name) / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+
+    def commit(self, name):
+        self.git("add", "-A", cwd=self.wd(name)); self.git("commit", "-qm", "work", cwd=self.wd(name))
+
+    def base(self, path, text=None):
+        """Reads a file on the base branch, or commits one."""
+        if text is None:
+            return self.git("show", f"main:{path}")
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text)
+        self.git("add", "-A"); self.git("commit", "-qm", "base")
+
+    def close(self, name):
+        common.sh("bd", "close", self.ids()[name], "--reason", "done. Left: nothing", cwd=self.root)
+
+    def links(self, name):
+        issues = json.loads(common.sh("bd", "list", "--all", "--json", "--limit", "0", cwd=self.root).stdout)
+        names = {v: k for k, v in self.ids().items()}
+        i = next(i for i in issues if i["id"] == self.ids()[name])
+        return {(names.get(d["depends_on_id"], "?"), d["type"]) for d in i.get("dependencies") or []}
+
+
+LINES = "".join(f"line {n}\n" for n in range(1, 21))
+
+
+class Shares(Line):
+    def two(self, verify="true"):
+        for n in ("01-a", "02-b"):
+            self.spec(n, verify=verify)
+            self.header(n, "Shares: `common/`")
+        self.base("common/list", LINES)
+        self.bh("seed"); self.bh("start", "01-a"); self.bh("start", "02-b")
+
+    def test_doctor_wants_an_overlap_declared_by_both(self):
+        self.spec("01-a", owns="common/"); self.spec("02-b", owns="common/list")
+        p = self.bh("doctor", ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertRegex(p.stdout, "PROBLEM: 01-a and 02-b .*common/list")
+        self.assertIn("Shares: `common/list`", p.stdout)
+        self.assertIn("only if one builds on the other", p.stdout)
+        self.header("01-a", "Shares: `common/list`")
+        self.assertIn("PROBLEM: 01-a and 02-b", self.bh("doctor", ok=False).stdout)
+        self.header("02-b", "Shares: `common/list`")
+        self.assertRegex(self.bh("doctor").stdout, "note: 01-a and 02-b share common/list")
+
+    def test_a_filed_bead_can_share(self):
+        self.bh("file", "01-a", "--title", "a", "--owns", "01-a/", "--shares", "common/", "--body", "x")
+        self.assertIn("owns: 01-a/, common/", self.bh("config", "01-a").stdout)
+        self.assertIn("worktree", self.bh("config", "01-a").stdout)
+
+    def test_sharing_works_in_worktrees_only(self):
+        self.two()
+        self.assertTrue(self.wd("01-a").exists())
+        self.config('isolation = "auto"', 'isolation = "shared"')
+        self.assertIn("worktree", self.bh("start", "01-a", ok=False).stderr)
+
+    def test_the_worker_is_told(self):
+        self.two()
+        self.assertRegex(self.bh("start", "01-a").stdout, "Other beads change `common/` too")
+
+    def test_the_second_to_land_keeps_the_first_ones_edit_and_is_checked_on_both(self):
+        self.two(verify="cat common/list")
+        self.put("01-a", "common/list", LINES.replace("line 2\n", "first\n"))
+        self.put("02-b", "common/list", LINES.replace("line 19\n", "second\n"))
+        self.land("01-a"); self.land("02-b")
+        self.assertIn("first", self.base("common/list")); self.assertIn("second", self.base("common/list"))
+        seen = self.checks("02-b")[0]["output"]
+        self.assertIn("first", seen); self.assertIn("second", seen)
+
+    def test_a_proof_that_fails_only_with_the_first_bead_there_stops_the_second(self):
+        self.two(verify="test $(grep -c extra common/list) -le 1")
+        self.put("01-a", "common/list", "extra\n" + LINES)
+        self.put("02-b", "common/list", LINES + "extra\n")
+        self.land("01-a")
+        self.assertIn("verify failed", self.land("02-b", ok=False).stderr)
+        self.assertEqual(self.base("common/list").count("extra"), 1)
+
+    def test_a_conflict_stops_the_second_and_touches_nothing(self):
+        self.two()
+        self.put("01-a", "common/list", "one\n"); self.put("02-b", "common/list", "two\n")
+        self.land("01-a")
+        p = self.land("02-b", ok=False)
+        self.assertRegex(p.stderr, r"conflicts in:\ncommon/list")
+        self.assertEqual(self.base("common/list"), "one")
+        self.assertEqual((self.wd("02-b") / "common/list").read_text(), "two\n")
+        common.sh("git", "merge", "main", cwd=self.wd("02-b"), ok=False)
+        self.assertIn("merge is under way", self.land("02-b", ok=False).stderr)
+        self.put("02-b", "common/list", "one\ntwo\n"); self.commit("02-b")
+        self.land("02-b")
+        self.assertEqual(self.base("common/list"), "one\ntwo")
+
+    def test_two_landings_at_once_take_turns(self):
+        up = self.root.parent
+        self.gates(f'check = ["touch {up}/gate; while [ ! -e {up}/go ]; do sleep 0.1; done"]')
+        self.two()
+        self.put("01-a", "01-a/f", "x"); self.put("02-b", "02-b/f", "x")
+        def landing(name):
+            return subprocess.Popen([self.h / "bh", "land", name, "--close", "done"], cwd=self.root, env=common.ENV,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        one = landing("01-a")
+        while not (up / "gate").exists() and one.poll() is None:
+            time.sleep(0.1)
+        two = landing("02-b")
+        said = two.stderr.readline()  # it waits, or it has given up, while the first is in its gate
+        (up / "go").touch()
+        self.assertEqual((one.wait(120), two.wait(120)), (0, 0), said + one.stderr.read() + two.stderr.read())
+        one.stderr.close(); two.stderr.close()
+        self.assertIn("another landing is running", said)
+        self.assertEqual(self.base("01-a/f") + self.base("02-b/f"), "xx")
+
+
+if __name__ == "__main__":
+    unittest.main()

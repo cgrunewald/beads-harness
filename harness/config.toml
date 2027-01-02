@@ -16,7 +16,8 @@ land = "commit"         # what landing a verified bead does:
                         #   pr      push the bead's own branch and open a pull request against base
 isolation = "auto"      # shared    all workers in this checkout, disjoint paths
                         # worktree  each bead in its own worktree and branch
-                        # auto      shared when base is checked out here and land is not pr
+                        # auto      shared when base is checked out here, land is not pr and the
+                        #           spec has no Shares:
 remote = "origin"
 branch = "bead/{name}"  # a bead's branch in a worktree ({name}, {epic})
 worktrees = ".worktrees"
