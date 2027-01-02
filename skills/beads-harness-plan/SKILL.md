@@ -131,6 +131,11 @@ tests everything: put an interface there in wave 1 and the work behind it.
 
 Size: a bead is one worker's focused session, one package or one UI area.
 Split a bead that owns more than two packages or more than one layer.
+Every worker is told to fit in `[workers] budget` (hours; 0 is none), so a bead
+should fit in half of it: a worker that runs out lands the part worth most and
+leaves the rest for another bead. A bead that many others wait for is the first
+one to split: put what they need (the interface, the format) in a small bead of
+its own, and the rest in a bead that nobody waits for.
 
 ## 5. Resolve shared dependencies first
 

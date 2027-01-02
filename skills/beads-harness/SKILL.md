@@ -136,6 +136,7 @@ this before starting workers; do not decide it bead by bead in prose.
 | "run the workers on VMs / in containers / on that server" | `[workers]` `on` and a `[machine.<name>]` (`beads-harness-init`) |
 | "run the full test suite before anything lands" | `[gates]` `check = ["make test"]` |
 | "the tests take too long per bead" / "only run what the change affects" | `[gates]` `check` = lint, build and the affected tests, `full = ["make test"]` (`beads-harness-plan` 2a, `relevant-tests` skill) |
+| "no bead should take days" | `[workers]` `budget = 4` (hours) |
 | "add our commit trailer" | `[git]` `trailer = "Co-Authored-By: ..."` |
 | "keep going until X" / "don't stop" | `[loop]` `continuous = true`, then `beads-harness-loop` |
 | "never let the pass rate drop" | `[measure.<name>]` with `ratchet = true` (`beads-harness-loop`) |
@@ -181,6 +182,7 @@ All keys:
 | `[gates] reuse` | `false`, `true` | Do not repeat a check that passed here in the last day on exactly the same content. |
 | `[gates] timeout` | minutes, `0` | Stop a check after this long; it has failed. `0`: never. |
 | `[workers] on`, `[machine.<name>]` | `local` or a name; commands | Where workers run, and how to make, use and remove such a machine (`beads-harness-init`). Also `on` in an epic and an `On:` spec header. |
+| `[workers] budget`, `warn_after` | hours, `0` | The time a worker is told to fit its bead in (it lands the best part whole and leaves the rest); when `bh status` warns of a bead that others wait for. `0`: none. |
 | `[review] required` | `true`, `false` | Whether a spec needs the person's acceptance before it becomes a bead. Only they change it. |
 | `[loop]` | `continuous`, `max_filed`, `max_open`, `goal` | The self-filing loop and its budget. |
 | `[measure.<name>]` | `cmd`, `better`, `target`, `ratchet` | A number the run tracks; with `ratchet`, landings may not make it worse. |
@@ -223,7 +225,7 @@ Run `source harness/env.sh` first in every shell.
 
 | Command | What |
 | --- | --- |
-| `harness/bh status` | What to land, what is ready, in progress, waiting for the person. |
+| `harness/bh status` | What to land, what is ready, in progress (since when, and how many wait behind it), waiting for the person. `WARNING:` when the run has become one line. |
 | `harness/bh start NAME` | Prepare the bead's workdir and print its worker prompt. A new worktree starts from the base fast-forwarded to the remote, plus the branch of each dependency whose pull request is still open. |
 | `harness/bh work NAME` | Run the bead's worker on a machine and bring its work back. In the background, in place of a worker here. |
 | `harness/bh machines [try\|clean]` | The machines `bh` has; prove the settings with one; remove them. |

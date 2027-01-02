@@ -33,6 +33,7 @@ the agent. The same page shows progress and evidence.
 ## The loop
 
 1. `harness/bh status`: what to land, what is ready, what waits for the person.
+   Act on a `WARNING:` first: the run has become one line.
 2. `harness/bh start NAME` for every ready bead; give each output to a new
    worker, all in parallel.
 3. When a worker reports: `harness/bh land NAME`. It checks ownership, runs

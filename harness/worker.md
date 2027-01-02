@@ -1,6 +1,6 @@
 You are a worker on {{PROJECT}}. You have one bead: `{{BEAD_ID}}` ({{BEAD_NAME}}).
 
-Work in `{{WORKDIR}}`. {{GIT_RULES}}
+Work in `{{WORKDIR}}`. {{GIT_RULES}} {{BUDGET}}
 
 1. In every shell, first `cd {{WORKDIR}} && source {{HARNESS}}/env.sh`. Read `{{HARNESS}}/CONTRACTS.md` (all of it). Then `{{BD}} show {{BEAD_ID}}` for your spec and notes, and `{{BD}} show` each bead it depends on: their close reasons say what they built and how it differs from the plan.
 2. Claim it: `{{BD}} update {{BEAD_ID}} --claim`. If it is already yours, a worker before you stopped midway: read what is on disk and continue.

@@ -60,7 +60,7 @@ DEFAULTS = {
     "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
-    "workers": {"on": "local"},
+    "workers": {"on": "local", "budget": 0, "warn_after": 12},
     "machine": {},
     "measure": {},
     "epic": {},
@@ -786,6 +786,46 @@ def cmd_file(a):
 
 # ---------------------------------------------------------------- status
 
+MANY = 3  # beads behind a single bead in progress that make it worth a warning
+
+
+def hours_since(stamp):
+    """Hours since a UTC time as bd writes it, or None."""
+    try:
+        then = datetime.datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
+        return (datetime.datetime.now(datetime.timezone.utc) - then).total_seconds() / 3600
+    except (ValueError, TypeError):
+        return None
+
+
+def behind(r, groups):
+    """For each bead, the waiting beads that cannot start before it, through others too."""
+    out = {}
+    for n in groups.get("waiting", []):
+        todo, seen = [n], set()
+        while todo:
+            for d in r.deps(todo.pop()):
+                if d not in seen and not r.landed(d):
+                    seen.add(d); todo.append(d)
+        for d in seen:
+            out.setdefault(d, []).append(n)
+    return out
+
+
+def stuck_lines(r, groups, hours, waiters):
+    """What keeps the run from being parallel, one line each."""
+    out, busy, ready = [], groups.get("in-progress", []), groups.get("ready", [])
+    limit = CFG["workers"]["warn_after"]
+    for n in busy:
+        if limit and (hours[n] or 0) > limit and waiters.get(n):
+            out.append(f"{n} has run for {hours[n]:.0f} h and {len(waiters[n])} wait behind it: land what is done, file the rest as beads of its own")
+    if len(busy) == 1 and len(waiters.get(busy[0], [])) >= MANY:
+        out.append(f"only {busy[0]} is in progress and {len(waiters[busy[0]])} wait behind it: does each of them build on it? "
+                   f"A shared path is no dependency (Shares:)")
+    if ready and busy:
+        out.append(f"{len(ready)} ready without a worker: {', '.join(ready[:8])}{' ...' if len(ready) > 8 else ''}")
+    return out
+
 def cmd_status(a=None):
     r = Run()
     groups = {}
@@ -796,6 +836,10 @@ def cmd_status(a=None):
     print(f"{CFG['project']}: {count('landed')}/{total} landed · {count('to-land')} to land · "
           f"{count('in-progress')} in progress · {count('ready')} ready · {count('waiting')} waiting · "
           f"{count('needs-you')} need the person")
+    hours = {n: hours_since(r.issue(n).get("started_at")) for n in groups.get("in-progress", [])}
+    waiters = behind(r, groups)
+    for line in stuck_lines(r, groups, hours, waiters):
+        print(f"WARNING: {line}")
     if CFG["gates"]["full"]:
         for base in sorted({*load_full(), CFG["git"]["base"] or branch_of()}):
             if git_ok("rev-parse", "--verify", "-q", f"refs/heads/{base}"):
@@ -829,8 +873,12 @@ def cmd_status(a=None):
             if key == "needs-you":
                 notes = (r.issue(n).get("notes") or "").strip().splitlines()
                 extra = "  ? " + (notes[-1] if notes else "")
+            if key == "in-progress":
+                facts = [f"{hours[n]:.0f} h"] if hours[n] is not None else []
+                facts += [f"{len(waiters[n])} wait behind it"] if waiters.get(n) else []
+                extra = f"  ({', '.join(facts)})" if facts else ""
             if key in ("ready", "in-progress", "to-land") and r.stands_on(n):
-                extra = f"  (stacked on {', '.join(r.stands_on(n))}, not landed: that lands first)"
+                extra += f"  (stacked on {', '.join(r.stands_on(n))}, not landed: that lands first)"
             print(f"  {n}  {r.spec(n).title}{extra}")
 
     section("to-land", "to land (closed by its worker, not verified)", f"{REL}/bh land NAME")
@@ -923,6 +971,17 @@ def gate_rule():
             "affect, and say in your report which ones you did not run.")
 
 
+def budget_rule():
+    """What a worker is told about its time; "" without a budget."""
+    hours = CFG["workers"]["budget"]
+    return "" if not hours else (
+        f"You have about {hours:g} hours; other beads may wait for this one. When you see that the whole spec will not fit, finish the "
+        "part that is worth most, and finish it whole: built, tested, its checks passing. Close the bead with that, and list the rest "
+        "under `Left:` so that somebody else can start on it: what, in which files, how far you got. Less work, never less proof: no "
+        "test or check is skipped, loosened or deleted to meet the time. If one of the commands you must pass needs the part you leave "
+        "out, do not touch it; say so in the report.")
+
+
 def prepare(r, name):
     """Checks that the bead can start and makes its worktree. Returns its settings."""
     a = argparse.Namespace(name=name)
@@ -1003,9 +1062,11 @@ def prompt(r, name, s, workdir=None, harness=None, bd=None, rules=None):
     fill = {"BEAD_ID": issue["id"], "BEAD_NAME": a.name, "PROJECT": CFG["project"], "ROOT": str(ROOT),
             "WORKDIR": str(wd), "HARNESS": harness or str(HERE), "BRANCH": s["branch"], "BASE": s["base"],
             "GIT_RULES": rules, "OWNS": ", ".join(f"`{o}`" for o in spec.owns) or "(none listed)",
-            "GATE_RULE": gate_rule(),
+            "GATE_RULE": gate_rule(), "BUDGET": budget_rule(),
             "VERIFY": "\n".join(f"   - `{v}`" for v in spec.verify) or "   - (the spec's Prove: section)",
             "BD": bd or "bd" if bd or not CFG["beads_dir"] else f"BEADS_DIR={shlex.quote(ENV['BEADS_DIR'])} bd"}
+    if fill["BUDGET"] and "{{BUDGET}}" not in text:  # a worker.md from before there was one
+        text += "\n" + fill["BUDGET"] + "\n"
     for k, v in fill.items():
         text = text.replace("{{" + k + "}}", v)
     return text

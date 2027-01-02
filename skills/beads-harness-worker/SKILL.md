@@ -45,6 +45,9 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
    - break the code once on purpose, see the test fail for the right reason,
      restore it;
    - never weaken a test, skip a check, or mock the thing under test.
+   When your prompt gives you hours and the spec will not fit: finish the part
+   worth most, whole and proved, and close with the rest under `Left:`. Never
+   skip or loosen a check to save time.
 7. A question only the person can answer (a product decision, a cost):
    `harness/bh block NAME --note "<question, options, recommendation>"`,
    then stop and report. Do not guess.

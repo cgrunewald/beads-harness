@@ -191,5 +191,56 @@ class Stack(Line):
         self.assertIn("needs a worktree", self.bh("config", "01-a", ok=False).stderr)
 
 
+class Stuck(Line):
+    def setUp(self):
+        super().setUp()
+        self.spec("01-a"); self.spec("02-b", deps="01-a"); self.spec("03-c", deps="02-b"); self.spec("04-d", deps="01-a, 03-c")
+        self.bh("seed")
+
+    def claim(self, name):
+        common.sh("bd", "update", self.ids()[name], "--claim", cwd=self.root)
+
+    def test_one_bead_with_many_behind_it(self):
+        self.assertNotIn("WARNING", self.bh("status").stdout)
+        self.claim("01-a")
+        out = self.bh("status").stdout
+        self.assertIn("01-a: title  (0 h, 3 wait behind it)", out)
+        self.assertIn("WARNING: only 01-a is in progress and 3 wait behind it", out)
+        self.assertNotIn("has run for", out)
+
+    def test_a_bead_that_runs_too_long_with_others_waiting(self):
+        self.claim("01-a")
+        self.config("warn_after = 12", "warn_after = 0.0001")
+        time.sleep(1)
+        self.assertRegex(self.bh("status").stdout, "WARNING: 01-a has run for 0 h and 3 wait behind it")
+        self.config("warn_after = 0.0001", "warn_after = 0")
+        self.assertNotIn("has run for", self.bh("status").stdout)
+
+    def test_ready_beads_without_a_worker(self):
+        self.spec("05-e"); self.bh("seed"); self.claim("01-a")
+        self.assertIn("WARNING: 1 ready without a worker: 05-e", self.bh("status").stdout)
+        self.claim("05-e")
+        self.assertNotIn("WARNING", self.bh("status").stdout)
+
+
+class Budget(Line):
+    def test_a_worker_is_told_its_hours_and_that_no_check_pays_for_them(self):
+        self.spec("01-a"); self.bh("seed")
+        self.config("budget = 6", "budget = 3")
+        said = self.bh("start", "01-a").stdout
+        self.assertIn("about 3 hours", said)
+        self.assertRegex(said, "no test or check is skipped, loosened or deleted")
+        (self.h / "worker.md").write_text("An older prompt for {{BEAD_ID}}.\n")
+        self.assertIn("about 3 hours", self.bh("start", "01-a").stdout)
+        self.config("budget = 3", "budget = 0")
+        self.assertNotIn("hours", self.bh("start", "01-a").stdout)
+
+    def test_a_config_from_before_has_no_budget(self):
+        self.spec("01-a"); self.bh("seed")
+        (self.h / "config.toml").write_text("[review]\nrequired = false\n")
+        said = self.bh("start", "01-a").stdout
+        self.assertNotIn("hours", said); self.assertNotIn("{{", said)
+
+
 if __name__ == "__main__":
     unittest.main()

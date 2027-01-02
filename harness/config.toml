@@ -56,6 +56,9 @@ timeout = 0             # minutes until a check is stopped and has failed. 0 = n
 [workers]
 on = "local"            # where workers run: "local", or the name of a [machine.<name>] below.
                         # An epic can say on = "...", a spec `On: ...`.
+budget = 6              # hours a worker is told to fit its bead in: it lands the part worth most,
+                        # whole and proved, and lists the rest under Left:. 0 (or no line) = none
+warn_after = 12         # hours after which `bh status` warns of a bead that others wait for. 0 = never
 
 # Machines for workers, from any provider with a command line. bh makes them when a
 # bead needs one, uses them for bead after bead, and removes the ones it made when the

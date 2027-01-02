@@ -227,7 +227,7 @@ ratchet = true                     # bh land refuses a bead that lowers it
 
 | Command | What |
 | --- | --- |
-| `bh status` | To land, ready, in progress, waiting for you. |
+| `bh status` | To land, ready, in progress, waiting for you; a warning when many beads wait behind one. |
 | `bh start NAME` | Prepare the bead's workdir, print its worker prompt. |
 | `bh work NAME` | Run the bead's worker on a machine and bring its work back. |
 | `bh machines [try\|clean]` | The machines `bh` has; prove the settings; remove them. |
@@ -276,6 +276,8 @@ subagents in parallel (Claude Code).
 - Product decisions that cross beads are settled before wave 1.
 - Every bead's proof is re-run by `bh land`, not trusted, and a bead counts
   for its dependents only after it lands.
+- Workers have a time budget. One that runs out lands the best part whole, with
+  every check, and leaves the rest as new beads; the beads behind it can start.
 - A landing runs the tests its change can affect; the whole suite runs beside
   it, with an owner and a rule for red. Two beads can each pass and fail
   together, so neither replaces the other.

@@ -89,6 +89,18 @@ adding workers makes it worse. Never skip, loosen or delete a test for time.
   `harness/bh review --wait` in the background, tell the person, and keep
   landing and starting accepted beads. It returns their verdicts.
 
+- `harness/bh status` starts with `WARNING:` when the run has become one line: a
+  bead that runs too long with others behind it, a single bead with many behind
+  it, or ready beads with no worker. Act on it before anything else:
+  - Ready beads: start them now.
+  - A bead past `[workers] budget`: ask its worker what is whole and proved.
+    Have it close the bead with that part and a precise `Left:`, land it, and
+    file the rest at once (`harness/bh file`), split so that several can run.
+    If the spec's `Verify:` covers a part that was left out, move that line to
+    the new bead's spec, and tell the person; do not loosen it. If nothing is
+    whole yet, journal why and agree on a next point with the worker.
+  - Beads that wait behind it: read why. A dependency that only kept two beads
+    off one path becomes `Shares:` in both specs; then `harness/bh seed`.
 - A worker's question for the person does not stop the run:
   `harness/bh block NAME --note "<question, options, your recommendation>"`,
   continue with every other bead, and ask at the next report. When they
