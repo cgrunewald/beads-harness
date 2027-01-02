@@ -120,6 +120,7 @@ uniqueness check once and show the test fails.
 | A feature branch, one pull request at the end | `[git] base = "feature/x"`, `land = "push"`, `pr = true`; then `bh ship` |
 | A pull request per bead | `[git] land = "pr"`, or `Land: pr` in one spec |
 | One epic on its own feature branch, pushed | `[epic.x] base = "feature/x"`, `land = "push"`; specs say `Epic: x` |
+| Start a bead on finished work that has not landed yet | `[git] after = "close"`, or `After: close` in one spec |
 | Each worker in its own worktree and branch | `[git] isolation = "worktree"` |
 
 A bead whose base is not the checked-out branch, or that lands as a pull
@@ -190,6 +191,10 @@ full = ["make check"]
 full_every = 10
 timeout = 40      # minutes until a check that hangs has failed
 reuse = true      # do not repeat a check that passed on exactly this content
+
+[generated]       # when a merge conflicts only here, run the command, then the checks
+paths = ["src/generated/"]
+cmd = "make generate"
 ```
 
 Checks get `$BH_CHANGED` (a file listing the paths the bead changed) and
@@ -197,7 +202,9 @@ Checks get `$BH_CHANGED` (a file listing the paths the bead changed) and
 [cgrunewald/skills](https://github.com/cgrunewald/skills) has a script that
 turns them into packages for cargo, go and npm or pnpm workspaces, and says how
 to design tests that can be selected. `harness/bh times` shows which checks
-take the time.
+take the time, and what the workers themselves spent theirs on: it reads the
+session logs of Claude Code on this machine, prints only kinds of commands, and
+says how much it cannot explain.
 
 ## The self-filing loop
 
@@ -226,19 +233,19 @@ ratchet = true                     # bh land refuses a bead that lowers it
 
 | Command | What |
 | --- | --- |
-| `bh status` | To land, ready, in progress, waiting for you. |
+| `bh status` | To land, ready, in progress, waiting for you; a warning when many beads wait behind one. |
 | `bh start NAME` | Prepare the bead's workdir, print its worker prompt. |
 | `bh work NAME` | Run the bead's worker on a machine and bring its work back. |
 | `bh machines [try\|clean]` | The machines `bh` has; prove the settings; remove them. |
 | `bh land NAME` | Verify, then commit, merge, push or open a pull request. Safe to run again. |
 | `bh block NAME --note Q` | Park a bead on a question; the rest keeps going. |
 | `bh review [--wait]` | Open the review page; `--wait` returns when you send your review, and prints it. |
-| `bh seed` | Create beads from the accepted specs; adds new specs and dependencies. |
+| `bh seed` | Create beads from the accepted specs; adds new specs, and adds or removes dependencies as `Deps:` changed. |
 | `bh file NAME ...` | Propose a bead (follow-ups, self-filed work). |
 | `bh scout` | What to file next. |
 | `bh measure [--record]` | Run the measures. |
 | `bh full [--bisect]` | Run the whole suite on the base branch in its own worktree; find the commit that turned it red. |
-| `bh times` | Where the checks' time went, by command. |
+| `bh times` | Where the checks' time went, and the workers' own, from their session logs. |
 | `bh ship [--epic E]` | Push the base branch and open its pull request; with `land = "pr"`, list the beads' pull requests. |
 | `bh config [NAME]`, `bh doctor`, `bh journal` | Settings, checks, the run's log. |
 
@@ -267,11 +274,16 @@ subagents in parallel (Claude Code).
   drift the way prose does.
 - A walking skeleton in wave 1, so integration gaps show up early.
 - Disjoint ownership, checked by `bh doctor` and `bh land`, and one commit per bead.
+- A shared path is not a dependency. Two beads that both add to one folder say
+  `Shares:` and run together; the second to land is checked with the first
+  merged. Chained with `Deps:` they would be a line with one worker.
 - Shared manifests and schemas belong to the orchestrator; dependencies are
   resolved before the wave that needs them.
 - Product decisions that cross beads are settled before wave 1.
 - Every bead's proof is re-run by `bh land`, not trusted, and a bead counts
   for its dependents only after it lands.
+- Workers have a time budget. One that runs out lands the best part whole, with
+  every check, and leaves the rest as new beads; the beads behind it can start.
 - A landing runs the tests its change can affect; the whole suite runs beside
   it, with an owner and a rule for red. Two beads can each pass and fail
   together, so neither replaces the other.
@@ -284,7 +296,7 @@ subagents in parallel (Claude Code).
 ## Tests
 
 `python3 -m unittest discover -s tests` runs the real `bh`, `bd` and git in
-throwaway projects. For one part: `-p test_gates.py`, `-p test_machines.py` or `-p test_review.py`.
+throwaway projects. For one part: `-p test_gates.py`, `-p test_line.py`, `-p test_machines.py` or `-p test_review.py`.
 
 ## License
 

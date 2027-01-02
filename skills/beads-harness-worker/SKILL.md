@@ -26,7 +26,8 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
      failure in a package you do not own is usually another worker mid-edit:
      check your change did not cause it, wait, retry, note it if it stays.
    - Own worktree: commit on your branch as you go. Never push, never switch
-     branches.
+     branches. Asked to merge the base: resolve it, run your proof again, commit.
+     A generated file is made again with its command, never mended by hand.
 6. Prove it:
    - write small tests: one reason to fail each, on the smallest input that
      shows it. A sweep gets a small test beside it that fails for the same reason;
@@ -45,6 +46,9 @@ checkout. Your `Owns:` paths are yours; everything else is someone else's.
    - break the code once on purpose, see the test fail for the right reason,
      restore it;
    - never weaken a test, skip a check, or mock the thing under test.
+   When your prompt gives you hours and the spec will not fit: finish the part
+   worth most, whole and proved, and close with the rest under `Left:`. Never
+   skip or loosen a check to save time.
 7. A question only the person can answer (a product decision, a cost):
    `harness/bh block NAME --note "<question, options, recommendation>"`,
    then stop and report. Do not guess.

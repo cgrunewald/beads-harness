@@ -19,6 +19,7 @@ One command does everything: `harness/bh` (`harness/bh --help`).
 | `ids.json`, `measures.json` | Written by `bh`: bead ids, recorded measures. |
 | `review.py`, `review.html` | The page `bh review` opens. |
 | `full.json` | Written by `bh full`: the last commit the whole suite was green on, and a red run since. |
+| `sessions.py` | Reads the workers' session logs for `bh times`. |
 | `machines.py` | Workers on other machines: `bh work`, `bh machines`. |
 | `machines.json` | Written by `bh`: the machines it has. Not in git. Do not delete it while machines are up. |
 | `reviews.json` | The person's verdict on each spec. Only the review page writes it. |
@@ -33,12 +34,14 @@ the agent. The same page shows progress and evidence.
 ## The loop
 
 1. `harness/bh status`: what to land, what is ready, what waits for the person.
+   Act on a `WARNING:` first: the run has become one line.
 2. `harness/bh start NAME` for every ready bead; give each output to a new
    worker, all in parallel.
 3. When a worker reports: `harness/bh land NAME`. It checks ownership, runs
    the spec's `Verify:` commands and the gates, then commits, merges, pushes
    or opens a pull request as `config.toml` says. A bead counts for its
-   dependents only once it has landed.
+   dependents only once it has landed; with `[git] after = "close"`, once its
+   worker has closed it.
 4. When `bh status` says the whole suite is due: `harness/bh full` in the
    background. If it is red, nothing else lands until that is fixed.
 5. Queue empty: `harness/bh scout`, file the next beads with `harness/bh file`,
@@ -67,6 +70,9 @@ Rules that keep it reliable:
 - A landing tests what the bead can affect (`[gates] check`); the whole suite
   (`[gates] full`) runs beside the landings. `harness/bh times` shows where the
   checks' time went.
+- A path that several beads change is no reason for a dependency: write
+  `Shares:` with the path in each of them. They run together in worktrees, and
+  the second to land is merged with the first and proved again.
 - Shared files (manifests, lockfiles, schemas) belong to the orchestrator.
 - Settle product decisions before wave 1; park later ones with `bh block`.
 - Never chain commit, merge and push by hand: `bh land` stops at the first

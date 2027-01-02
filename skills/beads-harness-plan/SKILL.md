@@ -93,8 +93,15 @@ them so every dependency sorts before the beads that need it.
 3. One bead per component. Each spec has:
    - `Owns:` disjoint from every other bead that can run at the same time.
      Shared files go to the orchestrator.
-   - `Deps:` only real dependencies (`none` when there are none). Fewer
-     dependencies mean wider waves.
+   - `Shares:` a path that this bead and others change at the same time (a
+     folder of samples, a registry, a list of routes). Write it in each of
+     them. They run together, each in a worktree; the second to land is merged
+     with the first, and its `Verify:` runs on both. A few small edits per bead
+     merge well; two beads that rewrite the same file do not: make that one bead.
+   - `Deps:` only real dependencies (`none` when there are none): this bead
+     calls, reads or changes what the other one builds. Never to keep two beads
+     off one path: that is `Shares:`. A chain of beads is one worker at a time,
+     whatever the number of workers. Fewer dependencies mean wider waves.
    - `Verify:` the exact command that proves it, one per line. `bh land`
      re-runs these, so they must exit non-zero on failure and run from the
      repo root. Name this bead's own tests (a package, a file, a filter),
@@ -124,6 +131,11 @@ tests everything: put an interface there in wave 1 and the work behind it.
 
 Size: a bead is one worker's focused session, one package or one UI area.
 Split a bead that owns more than two packages or more than one layer.
+Every worker is told to fit in `[workers] budget` (hours; 0 is none), so a bead
+should fit in half of it: a worker that runs out lands the part worth most and
+leaves the rest for another bead. A bead that many others wait for is the first
+one to split: put what they need (the interface, the format) in a small bead of
+its own, and the rest in a bead that nobody waits for.
 
 ## 5. Resolve shared dependencies first
 
@@ -139,8 +151,8 @@ against the local fake). A wrong assumption here fails every worker at once.
 
 ## 7. Review and create
 
-`harness/bh doctor` (fix every PROBLEM: overlapping `Owns:`, unknown
-dependencies, a bead that waits for one landing on another branch). Then the
+`harness/bh doctor` (fix every PROBLEM: an overlap that is not in `Shares:`,
+unknown dependencies, a bead that waits for one landing on another branch). Then the
 person reviews the specs; nothing is created before they accept it:
 
 1. Run `harness/bh review --wait` in the background and tell the person the
@@ -155,8 +167,8 @@ Never write `harness/reviews.json`, call the page's server, or set
 `required = false`, set by them, run `harness/bh seed` instead.
 
 Check with `harness/bh status`. Wave 1 should be several beads
-wide. Spec files can be in any order; dependencies added to a spec later
-are picked up by running `seed` again. Commit the specs, `config.toml`,
+wide. Spec files can be in any order; dependencies added to a
+spec later, or taken out of it, are picked up by running `seed` again. Commit the specs, `config.toml`,
 `CONTRACTS.md`, `harness/reviews.json`, and `harness/ids.json`.
 
 If the run should keep going past this plan on its own, set up

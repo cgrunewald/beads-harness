@@ -41,7 +41,8 @@ If `harness/bh` is missing, the project has an older harness: update it with
 2. Workers run in the background. Do not poll them.
 3. When a worker reports: `beads-harness-verify` on its bead, which ends in
    `harness/bh land NAME`. A bead counts for its dependents only when it has
-   landed, so land promptly.
+   landed, so land promptly. With `[git] after = "close"` dependents start
+   before that, stacked on its branch: `status` says on what, and that lands first.
 4. After each landing, start what it made ready. Do not wait for the wave.
 5. When `harness/bh status` or a landing says the whole suite is due, run
    `harness/bh full` in the background and keep landing meanwhile. See "The
@@ -78,8 +79,9 @@ build cache. You own it, not a worker:
   pass" when only the selected ones ran.
 
 If landings queue up or workers wait for the machine, run `harness/bh times`
-first. Then shorten the check at the top of the list (`relevant-tests` skill);
-adding workers makes it worse. Never skip, loosen or delete a test for time.
+first. Its first table is the landings, its second what the workers ran
+themselves, which is often far more. Then shorten the check at the top of the
+list (`relevant-tests` skill); adding workers makes it worse. Never skip, loosen or delete a test for time.
 
 ## Keep moving
 
@@ -88,6 +90,18 @@ adding workers makes it worse. Never skip, loosen or delete a test for time.
   `harness/bh review --wait` in the background, tell the person, and keep
   landing and starting accepted beads. It returns their verdicts.
 
+- `harness/bh status` starts with `WARNING:` when the run has become one line: a
+  bead that runs too long with others behind it, a single bead with many behind
+  it, or ready beads with no worker. Act on it before anything else:
+  - Ready beads: start them now.
+  - A bead past `[workers] budget`: ask its worker what is whole and proved.
+    Have it close the bead with that part and a precise `Left:`, land it, and
+    file the rest at once (`harness/bh file`), split so that several can run.
+    If the spec's `Verify:` covers a part that was left out, move that line to
+    the new bead's spec, and tell the person; do not loosen it. If nothing is
+    whole yet, journal why and agree on a next point with the worker.
+  - Beads that wait behind it: read why. A dependency that only kept two beads
+    off one path becomes `Shares:` in both specs; then `harness/bh seed`.
 - A worker's question for the person does not stop the run:
   `harness/bh block NAME --note "<question, options, your recommendation>"`,
   continue with every other bead, and ask at the next report. When they
@@ -97,6 +111,8 @@ adding workers makes it worse. Never skip, loosen or delete a test for time.
   reopen, put the output in a `bd note`, and run `harness/bh work NAME`.
 - A merge conflict on landing: the message names the worktree. Have the
   bead's worker merge the base there, re-run its proof, then land again.
+  Generated files are never mended by hand: with `[generated] paths` and `cmd`
+  set, `bh` makes them again when only they conflict.
 - When nothing is ready, in progress, or waiting to land: if
   `config.toml` has `[loop] continuous = true`, use `beads-harness-loop`.
   Otherwise go to Ending.
@@ -114,7 +130,8 @@ report or note names one:
 
 ## Shared files
 
-Only you edit dependency manifests, lockfiles, schemas, and generated code.
+Only you edit dependency manifests, lockfiles, schemas, and generated code (or a worker whose spec has the
+generated paths in `Shares:`, with `[generated] cmd` set).
 When a worker asks for a dependency, add it, check the build, and tell the
 worker. When a bead needs a file another bead owns (a shared test, a stub),
 make the edit yourself or accept the worker's with

@@ -17,7 +17,8 @@ description: Use when a beads harness run leaves gaps, loose ends, or new asks (
      nobody reopens it.
 3. **Group by owner.** Gaps in the same package go in one bead, so two beads
    never edit one path at the same time. `harness/bh doctor` reports
-   overlapping `Owns:`.
+   overlapping `Owns:`. When two beads must both add to a path, put it in
+   `Shares:` in both specs; a dependency only to keep them apart makes a line.
 4. **Contracts first.** If a gap needs a schema or protocol change, make it
    yourself before filing, regenerate code, and say in each spec what
    changed.
@@ -33,8 +34,8 @@ description: Use when a beads harness run leaves gaps, loose ends, or new asks (
 
    `--from` names the bead that left the gap. Add `--person` when the
    person asked for it (it does not count against the self-filing budget).
-   To add a dependency to a seeded bead, add it to the spec's `Deps:` and
-   run `harness/bh seed`.
+   To add a dependency to a seeded bead, or remove one, change the spec's
+   `Deps:` and run `harness/bh seed`.
 6. `harness/bh scout --mark` so the handled leftovers are not listed again.
 7. **Review.** `harness/bh review --wait` in the background: the person
    accepts the beads, and it returns what they said.

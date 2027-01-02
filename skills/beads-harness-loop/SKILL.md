@@ -55,7 +55,7 @@ what landed beads left behind, and numbers that say how far the goal is.
    planned once.
 4. Each self-filed bead is a full spec, like any planned one
    (`beads-harness-follow-ups` step 5): `Owns:` disjoint from other open
-   beads, a `Verify:` command, the hard case, the numbers it starts from
+   beads (or `Shares:` in both), a `Verify:` command, the hard case, the numbers it starts from
    ("suite X at 82%, these 14 tests fail for cause Y") and the number it
    must reach. `--from` names the bead or measure it came from.
 5. `harness/bh review --wait` in the background: self-filed beads wait for the

@@ -16,7 +16,8 @@ land = "commit"         # what landing a verified bead does:
                         #   pr      push the bead's own branch and open a pull request against base
 isolation = "auto"      # shared    all workers in this checkout, disjoint paths
                         # worktree  each bead in its own worktree and branch
-                        # auto      shared when base is checked out here and land is not pr
+                        # auto      shared when base is checked out here, land is not pr and the
+                        #           spec has no Shares:
 remote = "origin"
 branch = "bead/{name}"  # a bead's branch in a worktree ({name}, {epic})
 worktrees = ".worktrees"
@@ -25,6 +26,8 @@ pr = false              # `bh ship` opens one pull request from base into `into`
 into = ""               # "" = the remote's default branch
 draft = false
 after = "land"          # when a bead counts as done for the beads that wait for it:
+                        #   close  once its worker has closed it: dependents start on top of its
+                        #          branch, and cannot land before it. Gives each bead a worktree.
                         #   land   once it has landed (with land = "pr": its pull request is open,
                         #          and dependents stack on its branch)
                         #   merge  with land = "pr": only once its pull request has merged, so
@@ -50,9 +53,25 @@ reuse = false           # true: a check that passed here in the last day on exac
                         # A pass from `bh verify` counts, whoever ran it.
 timeout = 0             # minutes until a check is stopped and has failed. 0 = never
 
+[generated]
+# Files that a command makes from others and that are in git: bindings, schemas, tables.
+# When the base is merged into a bead's branch and only these conflict, bh runs the
+# command in place of stopping, and then the checks. Any other conflict stops. With a
+# command set, a landing merges the base into the bead's branch before its Verify:.
+paths = []              # files or folders, such as src/generated/
+cmd = ""                # e.g. "make generate"; runs in the bead's worktree
+
+[times]
+logs = []               # more folders with Claude Code session logs for `bh times`, besides the
+                        # projects folder of CLAUDE_CONFIG_DIR and ~/.claude. ~ and * work.
+                        # BH_SESSION_LOGS in the environment is used in place of all of them.
+
 [workers]
 on = "local"            # where workers run: "local", or the name of a [machine.<name>] below.
                         # An epic can say on = "...", a spec `On: ...`.
+budget = 6              # hours a worker is told to fit its bead in: it lands the part worth most,
+                        # whole and proved, and lists the rest under Left:. 0 (or no line) = none
+warn_after = 12         # hours after which `bh status` warns of a bead that others wait for. 0 = never
 
 # Machines for workers, from any provider with a command line. bh makes them when a
 # bead needs one, uses them for bead after bead, and removes the ones it made when the

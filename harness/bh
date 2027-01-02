@@ -11,13 +11,15 @@
   bh block NAME --note Q    park a bead on a question for the person (unblock: bh unblock)
   bh review [--wait]        open the page where the person accepts proposed beads and
                             follows progress and evidence; --wait returns their verdicts
-  bh seed                   create beads from the accepted specs (safe to run again)
+  bh seed                   create beads from the accepted specs, and bring their dependencies
+                            in step with Deps: (safe to run again)
   bh file NAME --title ...  propose a new bead (follow-ups, self-filed work)
   bh scout                  what to file next: goal, measures, leftovers, budget
   bh measure [--record]     run the measures in config.toml
   bh full [--bisect]        the whole suite ([gates] full) on the base branch, in its own
                             worktree; --bisect finds the commit that turned it red
-  bh times                  where the checks' time went, by command, from the evidence
+  bh times [--days N]       where the checks' time went, from the evidence, and the workers'
+                            own, from their session logs
   bh ship [--epic E]        push the base branch and open its pull request
   bh journal [N | add TXT]  the run's log
   bh config [NAME]          the settings in effect, for the run or for one bead
@@ -58,9 +60,11 @@ DEFAULTS = {
         "pr": False, "into": "", "draft": False, "after": "land",
     },
     "gates": {"check": [], "full": [], "full_every": 10, "reuse": False, "timeout": 0},
+    "generated": {"paths": [], "cmd": ""},
+    "times": {"logs": []},
     "review": {"required": True},
     "loop": {"continuous": False, "goal": "GOAL.md", "max_filed": 20, "max_open": 12},
-    "workers": {"on": "local"},
+    "workers": {"on": "local", "budget": 0, "warn_after": 12},
     "machine": {},
     "measure": {},
     "epic": {},
@@ -386,6 +390,10 @@ def commit_facts(cwd, since):
 NONE = {"", "none", "(none)", "-", "n/a"}
 
 
+def within(path, paths):
+    return any(path.rstrip("/") == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in paths)
+
+
 class Spec:
     def __init__(self, path):
         self.path, self.name = path, path.stem
@@ -401,7 +409,8 @@ class Spec:
                     break
                 continue
             self.head.setdefault(m.group(1).lower(), []).append(m.group(2).strip())
-        self.owns = self._paths(" , ".join(self.head.get("owns", [])))
+        self.shares = self._paths(" , ".join(self.head.get("shares", [])))  # others may change these too
+        self.owns = list(dict.fromkeys(self._paths(" , ".join(self.head.get("owns", []))) + self.shares))
         self.deps = [d for d in (x.strip(" `") for x in ",".join(self.head.get("deps", [])).split(",")) if d.lower() not in NONE]
         self.verify = [v.strip().strip("`").strip() for v in self.head.get("verify", []) if v.strip(" `")]
         self.epic = self.one("epic")
@@ -424,7 +433,7 @@ class Spec:
         return out
 
     def owned(self, path):
-        return any(path == o or path.startswith(o.rstrip("/") + "/") for o in self.owns)
+        return within(path, self.owns)
 
 
 def specs():
@@ -442,11 +451,17 @@ REVIEWS = HERE / "reviews.json"
 
 
 @contextlib.contextmanager
-def lock(name):
-    """One bh process at a time: the review page and the agents both write."""
+def lock(name, busy=""):
+    """One bh process at a time: the review page and the agents both write.
+    `busy` is said when another one holds it."""
     import fcntl
     with open(evidence_dir() / f".{name}.lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if busy:
+                print(busy, file=sys.stderr, flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
@@ -512,12 +527,22 @@ class Run:
     def done_for(self, name, dep):
         """Whether `dep` counts as done for `name`. A bead counts once it has
         landed; with after = "merge", one that landed as a pull request counts
-        only once that pull request has merged."""
+        only once that pull request has merged; with after = "close", one that
+        its worker closed counts too when `name` can stand on its branch."""
+        mine = settings(self.spec(name))
         if not self.landed(dep):
-            return False
-        if settings(self.spec(name))["after"] != "merge" or settings(self.spec(dep))["land"] != "pr":
+            theirs = settings(self.spec(dep)) if mine["after"] == "close" and self.issue(dep)["status"] == "closed" else {}
+            return theirs.get("isolation") == "worktree" and theirs["base"] == mine["base"] and theirs["workdir"].exists()
+        if mine["after"] != "merge" or settings(self.spec(dep))["land"] != "pr":
             return True
         return self.pr(dep)[1] == "MERGED"
+
+    def stands_on(self, name):
+        """Beads that `name` is stacked on, or would be if it started now, and that have not landed."""
+        i, s = self.issue(name), settings(self.spec(name))
+        if i["status"] == "open" and not s["workdir"].exists():
+            return [d for d in self.deps(name) if not self.landed(d) and self.done_for(name, d)]
+        return [d for d in stack_of(s) if d in self.ids and not self.landed(d)]
 
     def waiting_for(self, name):
         """The dependencies `name` still waits for, each with why."""
@@ -571,13 +596,19 @@ def settings(spec, here=None):
     s["base"] = s["base"] or here
     if s["land"] not in ("commit", "push", "pr"):
         die(f"{spec.name}: land must be commit, push or pr, not {s['land']!r}")
-    if s["after"] not in ("land", "merge"):
-        die(f"{spec.name}: after must be land or merge, not {s['after']!r}")
+    if s["after"] not in ("close", "land", "merge"):
+        die(f"{spec.name}: after must be close, land or merge, not {s['after']!r}")
     if s["isolation"] not in ("auto", "shared", "worktree"):
         die(f"{spec.name}: isolation must be auto, shared or worktree, not {s['isolation']!r}")
     if s["isolation"] == "auto":
-        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here or s["on"] != "local" else "shared"
+        s["isolation"] = "worktree" if s["land"] == "pr" or s["base"] != here or s["on"] != "local" or spec.shares \
+            or s["after"] == "close" else "shared"
     if s["isolation"] == "shared":
+        if spec.shares:
+            die(f"{spec.name}: Shares: needs a worktree per bead (isolation auto or worktree); in one checkout "
+                f"two workers would write over each other")
+        if s["after"] == "close":
+            die(f"{spec.name}: after = close needs a worktree per bead (isolation auto or worktree): it stands on the other bead's branch")
         if s["on"] != "local":
             die(f"{spec.name}: a worker on a machine needs a branch of its own; set isolation to auto or worktree")
         if s["land"] == "pr":
@@ -590,6 +621,15 @@ def settings(spec, here=None):
         s["branch"] = s["branch"].format(name=spec.name, epic=spec.epic or "run")
         s["workdir"] = ROOT / s["worktrees"] / spec.name
     return s
+
+
+def stack_of(s):
+    """The beads whose unlanded work a bead's branch stands on, each with the commit it
+    took. Kept in git's config of the branch, so it goes when the branch goes."""
+    if s["isolation"] != "worktree":
+        return {}
+    got = git("config", "--get-all", f"branch.{s['branch']}.bhstack", check=False)
+    return dict(line.split(" ", 1) for line in got.splitlines())
 
 
 # ---------------------------------------------------------------- journal
@@ -621,6 +661,12 @@ def cmd_journal(a):
 def cmd_seed(a=None):
     with lock("seed"):
         seed()
+
+
+def made_by_seed(bead):
+    """Ids of the beads that seed made this one wait for. Kept on the bead, so that
+    a link that a person added with `bd dep add` is never taken for one of them."""
+    return set(((bead.get("metadata") or {}).get("seed_deps") or "").split())
 
 
 def seed():
@@ -663,12 +709,31 @@ def seed():
             # A dependency added to the spec after seeding is added to the bead.
             if existing is None:
                 existing = {i["id"]: i for i in json.loads(bd("list", "--all", "--json", "--limit", "0") or "[]")}
-            have = {d["depends_on_id"] for d in (existing.get(ids[name], {}).get("dependencies") or [])}
+            bead = existing.get(ids[name], {})
+            have = {d["depends_on_id"] for d in (bead.get("dependencies") or [])}
+            made = made_by_seed(bead)
+            # A dependency taken out of the spec goes, if seed made the link.
+            for d in (bead.get("dependencies") or []) if bead.get("status") != "closed" else []:
+                other = d["depends_on_id"]
+                if d.get("type") != "blocks" or other in [ids.get(x) for x in s.deps]:
+                    continue
+                label = next((k for k, v in ids.items() if v == other), other)
+                if other in made:
+                    bd("dep", "remove", ids[name], other)
+                    made.discard(other)
+                    bd("update", ids[name], "--set-metadata", f"seed_deps={' '.join(sorted(made))}")
+                    did = True
+                    print(f"{name}: no longer waits for {label}")
+                else:
+                    print(f"{name}: still waits for {label}, which is not in its Deps:. bh did not make that link, or made it before it "
+                          f"kept count, so it stays. To remove it: bd dep remove {ids[name]} {other}")
             for d in s.deps:
                 if d not in ids:
                     held[f"{name} -> {d}"] = f"the new dependency is added once {d} is a bead"
                 elif ids[d] not in have:
                     bd("dep", "add", ids[name], ids[d])
+                    made.add(ids[d])
+                    bd("update", ids[name], "--set-metadata", f"seed_deps={' '.join(sorted(made))}")
                     did = True
                     print(f"{name}: now waits for {d}")
             continue
@@ -677,6 +742,8 @@ def seed():
         deps = [ids[d] for d in s.deps]
         if s.one("from") in ids and s.one("from") not in s.deps:  # bd allows one link per pair
             deps.append(f"discovered-from:{ids[s.one('from')]}")
+        if s.deps:
+            args += ["--metadata", json.dumps({"seed_deps": " ".join(sorted(ids[d] for d in s.deps))})]
         if s.one("filed") == "self":
             args[args.index("--labels") + 1] += ",self-filed"
         if deps:
@@ -720,12 +787,14 @@ def cmd_file(a):
     for d in a.deps:
         if d not in r.specs:
             die(f"dependency {d} has no spec")
-    if not a.owns:
+    if not a.owns and not a.shares:
         die("--owns is required: the paths this bead may change")
     body = sys.stdin.read() if a.body == "-" else a.body
     if not body.strip():
         die("--body is required (or - for stdin): what to build and how to prove it")
-    head = [f"# {a.title}", "Owns: " + ", ".join(f"`{o}`" for o in a.owns)]
+    head = [f"# {a.title}", "Owns: " + (", ".join(f"`{o}`" for o in a.owns) or "none")]
+    if a.shares:
+        head.append("Shares: " + ", ".join(f"`{o}`" for o in a.shares))
     head.append("Deps: " + (", ".join(a.deps) if a.deps else "none"))
     if a.epic:
         head.append(f"Epic: {a.epic}")
@@ -748,6 +817,47 @@ def cmd_file(a):
 
 # ---------------------------------------------------------------- status
 
+MANY = 3  # beads behind a single bead in progress that make it worth a warning
+
+
+def hours_since(stamp):
+    """Hours since a UTC time as bd writes it, or None."""
+    try:
+        then = datetime.datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
+        return (datetime.datetime.now(datetime.timezone.utc) - then).total_seconds() / 3600
+    except (ValueError, TypeError):
+        return None
+
+
+def behind(r, groups):
+    """For each bead, the waiting beads that cannot start before it, through others too."""
+    out = {}
+    for n in groups.get("waiting", []):
+        todo, seen = [n], set()
+        while todo:
+            for d in r.deps(todo.pop()):
+                if d not in seen and not r.landed(d):
+                    seen.add(d); todo.append(d)
+        for d in seen:
+            out.setdefault(d, []).append(n)
+    return out
+
+
+def stuck_lines(r, groups, hours, waiters):
+    """What keeps the run from being parallel, one line each."""
+    out, busy, ready = [], groups.get("in-progress", []), groups.get("ready", [])
+    limit = CFG["workers"]["warn_after"]
+    for n in busy:
+        if limit and (hours[n] or 0) > limit and waiters.get(n):
+            out.append(f"{n} has run for {hours[n]:.0f} h and {len(waiters[n])} wait behind it: land what is done, file the rest as beads of its own")
+    if len(busy) == 1 and len(waiters.get(busy[0], [])) >= MANY:
+        out.append(f"only {busy[0]} is in progress and {len(waiters[busy[0]])} wait behind it: does each of them build on it? "
+                   f"A shared path is no dependency (Shares:)")
+    if ready and busy:
+        out.append(f"{len(ready)} ready without a worker: {', '.join(ready[:8])}{' ...' if len(ready) > 8 else ''}")
+    return out
+
+
 def cmd_status(a=None):
     r = Run()
     groups = {}
@@ -758,6 +868,10 @@ def cmd_status(a=None):
     print(f"{CFG['project']}: {count('landed')}/{total} landed · {count('to-land')} to land · "
           f"{count('in-progress')} in progress · {count('ready')} ready · {count('waiting')} waiting · "
           f"{count('needs-you')} need the person")
+    hours = {n: hours_since(r.issue(n).get("started_at")) for n in groups.get("in-progress", [])}
+    waiters = behind(r, groups)
+    for line in stuck_lines(r, groups, hours, waiters):
+        print(f"WARNING: {line}")
     if CFG["gates"]["full"]:
         for base in sorted({*load_full(), CFG["git"]["base"] or branch_of()}):
             if git_ok("rev-parse", "--verify", "-q", f"refs/heads/{base}"):
@@ -791,6 +905,12 @@ def cmd_status(a=None):
             if key == "needs-you":
                 notes = (r.issue(n).get("notes") or "").strip().splitlines()
                 extra = "  ? " + (notes[-1] if notes else "")
+            if key == "in-progress":
+                facts = [f"{hours[n]:.0f} h"] if hours[n] is not None else []
+                facts += [f"{len(waiters[n])} wait behind it"] if waiters.get(n) else []
+                extra = f"  ({', '.join(facts)})" if facts else ""
+            if key in ("ready", "in-progress", "to-land") and r.stands_on(n):
+                extra += f"  (stacked on {', '.join(r.stands_on(n))}, not landed: that lands first)"
             print(f"  {n}  {r.spec(n).title}{extra}")
 
     section("to-land", "to land (closed by its worker, not verified)", f"{REL}/bh land NAME")
@@ -883,6 +1003,17 @@ def gate_rule():
             "affect, and say in your report which ones you did not run.")
 
 
+def budget_rule():
+    """What a worker is told about its time; "" without a budget."""
+    hours = CFG["workers"]["budget"]
+    return "" if not hours else (
+        f"You have about {hours:g} hours; other beads may wait for this one. When you see that the whole spec will not fit, finish the "
+        "part that is worth most, and finish it whole: built, tested, its checks passing. Close the bead with that, and list the rest "
+        "under `Left:` so that somebody else can start on it: what, in which files, how far you got. Less work, never less proof: no "
+        "test or check is skipped, loosened or deleted to meet the time. If one of the commands you must pass needs the part you leave "
+        "out, do not touch it; say so in the report.")
+
+
 def prepare(r, name):
     """Checks that the bead can start and makes its worktree. Returns its settings."""
     a = argparse.Namespace(name=name)
@@ -908,21 +1039,27 @@ def prepare(r, name):
                 git("worktree", "add", str(wd), s["branch"])
             else:
                 git("worktree", "add", "-b", s["branch"], str(wd), start)
-            # A dependency whose pull request is still open is not in the base yet: stack on it.
+            # A dependency whose pull request is still open, or that is closed and not landed
+            # (after = "close"), is not in the base yet: stack on it.
+            git("config", "--unset-all", f"branch.{s['branch']}.bhstack", check=False)
             for d in r.deps(a.name):
                 db = settings(r.spec(d))
-                if db["land"] != "pr" or git_ok("merge-base", "--is-ancestor", db["branch"], "HEAD", cwd=wd):
+                if not r.landed(d):
+                    commit_work(db, r.spec(d), r.issue(d))
+                    git("config", "--add", f"branch.{s['branch']}.bhstack", f"{d} {git('rev-parse', db['branch'])}")
+                elif db["land"] != "pr":
+                    continue
+                if git_ok("merge-base", "--is-ancestor", db["branch"], "HEAD", cwd=wd):
                     continue
                 if not git_ok("rev-parse", "--verify", "-q", f"refs/heads/{db['branch']}"):
                     continue
-                if pr_state(pr_of(r, d)) == "MERGED":
+                if r.landed(d) and pr_state(pr_of(r, d)) == "MERGED":
                     continue  # squash-merged: its code came in with the base
-                p = run(["git", "merge", "--no-edit", "-q", db["branch"]], cwd=wd, check=False, env=ENV)
-                if p.returncode:
-                    run(["git", "merge", "--abort"], cwd=wd, check=False, env=ENV)
+                if merge_into(wd, db["branch"]):
                     print(f"note: could not stack on {d} ({db['branch']}): merge it by hand in {wd}", file=sys.stderr)
                 else:
-                    print(f"stacked on {d} ({db['branch']}), whose pull request is not merged yet", file=sys.stderr)
+                    print(f"stacked on {d} ({db['branch']}), " + ("whose pull request is not merged yet" if r.landed(d) else
+                          "which has not landed yet"), file=sys.stderr)
     if state == "ready":
         journal(a.name, "started")
     return s
@@ -947,13 +1084,23 @@ def prompt(r, name, s, workdir=None, harness=None, bd=None, rules=None):
         "worktree": f"This worktree and its branch `{s['branch']}` are yours alone. Commit on it as you go. "
                     "Never push, never switch branches, never touch another worktree.",
     }[s["isolation"]]
+    if generated_rule():
+        rules += " " + generated_rule()
+    below = r.stands_on(name)
+    if below:
+        rules += f" It starts from the work of {', '.join(below)}, which is done but has not landed: build on it, do not change it."
+    if spec.shares:
+        rules += (f" Other beads change {', '.join(f'`{p}`' for p in spec.shares)} too. Keep your edits there small and do not "
+                  f"reorder or reformat what is there: the second of you to land is merged with the first and checked again.")
     text = (HERE / "worker.md").read_text()
     fill = {"BEAD_ID": issue["id"], "BEAD_NAME": a.name, "PROJECT": CFG["project"], "ROOT": str(ROOT),
             "WORKDIR": str(wd), "HARNESS": harness or str(HERE), "BRANCH": s["branch"], "BASE": s["base"],
             "GIT_RULES": rules, "OWNS": ", ".join(f"`{o}`" for o in spec.owns) or "(none listed)",
-            "GATE_RULE": gate_rule(),
+            "GATE_RULE": gate_rule(), "BUDGET": budget_rule(),
             "VERIFY": "\n".join(f"   - `{v}`" for v in spec.verify) or "   - (the spec's Prove: section)",
             "BD": bd or "bd" if bd or not CFG["beads_dir"] else f"BEADS_DIR={shlex.quote(ENV['BEADS_DIR'])} bd"}
+    if fill["BUDGET"] and "{{BUDGET}}" not in text:  # a worker.md from before there was one
+        text += "\n" + fill["BUDGET"] + "\n"
     for k, v in fill.items():
         text = text.replace("{{" + k + "}}", v)
     return text
@@ -967,8 +1114,9 @@ def changed_files(s):
     for line in run(["git", "status", "--porcelain", "-uall"], cwd=wd, env=ENV).stdout.splitlines():
         out.add(line[3:].split(" -> ")[-1].strip('"'))
     if s["isolation"] == "worktree":
-        base = git("merge-base", s["base"], "HEAD", cwd=wd)
-        out |= set(git("diff", "--name-only", base, "HEAD", cwd=wd).splitlines())
+        since = lambda c: set(git("diff", "--name-only", git("merge-base", c, "HEAD", cwd=wd), "HEAD", cwd=wd).splitlines())
+        # What the beads below it changed is not its own: only what differs from them too.
+        out |= set.intersection(since(s["base"]), *(since(c) for c in stack_of(s).values()))
     return sorted(out)
 
 
@@ -1163,6 +1311,13 @@ def open_pr(head, base, title, body, draft, cwd):
 
 
 def cmd_land(a):
+    # Two at once would work in one checkout of the base, and the second's
+    # `merge --abort` would throw away what the first has merged.
+    with lock("land", "another landing is running; this one waits for it"):
+        land_one(a)
+
+
+def land_one(a):
     r = Run()
     name, spec, issue = a.name, r.spec(a.name), r.issue(a.name)
     if issue["status"] != "closed":
@@ -1176,6 +1331,9 @@ def cmd_land(a):
     s = settings(spec)
     if s["isolation"] != "shared" and not s["workdir"].exists():
         die(f"{name}: no worktree at {s['workdir']}; `{REL}/bh start {name}` makes it")
+    below = r.stands_on(name)
+    if below:
+        die(f"{name} not landed: it stands on {', '.join(below)}, which {'has' if len(below) == 1 else 'have'} not landed. Land that first.")
     red = load_full().get(s["base"], {}).get("red")
     if CFG["gates"]["full"] and red and not a.while_red:
         die(f"{name} not landed: the whole suite is red on {s['base']} since {red['commit'][:10]} ({red['cmd']}).\n"
@@ -1195,17 +1353,113 @@ def cmd_land(a):
             machines().clean()
 
 
+def message(s, name, issue):
+    """The commit message of a bead, as arguments for git commit."""
+    reason = (issue.get("close_reason") or "").strip()
+    msg = ["-m", issue["title"], "-m", f"Bead {issue['id']} ({name})."]
+    msg += ["-m", reason] if reason else []
+    return msg + (["-m", s["trailer"]] if s["trailer"] else [])
+
+
+def commit_work(s, spec, issue, also=()):
+    """Commits what the worker left uncommitted in its worktree, on its branch.
+    Only the bead's own paths: files a Verify: run wrote elsewhere (build
+    output, generated docs) stay out of the commit."""
+    wd = s["workdir"]
+    stage(spec.owns + list(also), wd)
+    stray = [l[3:] for l in run(["git", "status", "--porcelain"], cwd=wd, env=ENV).stdout.splitlines()
+             if l[:2] != "  " and not spec.owned(l[3:].strip('"')) and l[3:] not in also]
+    if stray:
+        print("left out of the commit (outside the bead's paths): " + ", ".join(stray[:10]), file=sys.stderr)
+    if not git_ok("diff", "--cached", "--quiet", cwd=wd):
+        git("commit", "-q", *message(s, spec.name, issue), cwd=wd)
+
+
+def merge_into(wd, branch):
+    """Merges `branch` into what `wd` has checked out. Returns "", or what is
+    in the way after the merge was taken back. Conflicts in generated files
+    only are settled by making those files again."""
+    p = run(["git", "merge", "--no-edit", "-q", branch], cwd=wd, check=False, env=ENV)
+    if not p.returncode:
+        return ""
+    files = git("diff", "--name-only", "--diff-filter=U", cwd=wd)
+    g = CFG["generated"]
+    why = ""
+    if files and g["cmd"] and all(within(f, g["paths"]) for f in files.splitlines()):
+        why = regenerate(wd, files.splitlines())
+        if not why:
+            git("commit", "-q", "--no-edit", cwd=wd)
+            return ""
+    run(["git", "merge", "--abort"], cwd=wd, check=False, env=ENV)
+    return files + ("\n" + why if why else "") if files else (p.stderr or p.stdout).strip()
+
+
+def regenerate(wd, files):
+    """Runs [generated] cmd in a merge that conflicts only in `files`, and stages
+    what it made. Returns "" or why it did not work. The checks come after it."""
+    g = CFG["generated"]
+    for f in files:  # no conflict markers for the command to trip over
+        if git_ok("cat-file", "-e", f"MERGE_HEAD:{f}", cwd=wd):
+            git("checkout", "-q", "MERGE_HEAD", "--", f, cwd=wd)
+        else:
+            git("rm", "-q", "--cached", "--ignore-unmatch", "--", f, cwd=wd)
+            (wd / f).unlink(missing_ok=True)
+    print(f"== only generated files conflict ({', '.join(files[:5])}): {g['cmd']}", file=sys.stderr, flush=True)
+    envsh = HERE / "env.sh"
+    script = (f". {shlex.quote(str(envsh))}\n" if envsh.exists() else "") + f"cd {shlex.quote(str(wd))}\n{g['cmd']}"
+    begun = time.time()
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen(["bash", "-c", script], cwd=wd, env=dict(ENV, BH_ROOT=str(ROOT), BH_WORKDIR=str(wd)),
+                             stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            p.wait(CFG["gates"]["timeout"] * 60 or None)
+        except BaseException as e:
+            stop_group(p)
+            if not isinstance(e, subprocess.TimeoutExpired):
+                raise
+        out.seek(0)
+        said = out.read()[-KEEP_OUTPUT:].decode("utf-8", "replace")
+    Attempt.check("generate", g["cmd"], exit=p.returncode, seconds=round(time.time() - begun, 1), output=said)
+    stage(g["paths"], wd)
+    return "" if not p.returncode else f"`{g['cmd']}` ([generated] cmd) failed there:\n{said.strip()[-1500:]}"
+
+
+def generated_rule():
+    """How a person or a worker settles a conflict in generated files; "" when none are configured."""
+    g = CFG["generated"]
+    return g["cmd"] and (f"Never mend a generated file by hand ({', '.join(f'`{p}`' for p in g['paths'])}): when a merge conflicts there, "
+                         f"settle the other files first, then run `{g['cmd']}` and commit what it makes.")
+
+
+def take_base(s, spec, issue, also=()):
+    """Brings a bead's branch up to its base before the checks, so that its
+    Verify: runs on its work together with what landed since it started."""
+    wd = s["workdir"]
+    if git_ok("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wd):
+        die(f"{spec.name}: a merge is under way in {wd}. Resolve and commit it there, verify, then land again.")
+    if s["land"] == "pr":
+        sync_base(s)
+    if git_ok("merge-base", "--is-ancestor", s["base"], "HEAD", cwd=wd):
+        return
+    commit_work(s, spec, issue, also)
+    print(f"== merging {s['base']} into {s['branch']}, to check it with what landed since", flush=True)
+    files = merge_into(wd, s["base"])
+    if files:
+        die(f"{spec.name}: merging {s['base']} into {s['branch']} conflicts in:\n{files}\n"
+            f"Merge aborted. In {wd}: `git merge {s['base']}`, resolve, verify, then land again. {generated_rule()}".rstrip())
+
+
 def land(a, r, name, spec, issue, s):
     wd = s["workdir"]
     shared = s["isolation"] == "shared"
+    if spec.shares or stack_of(s) or (CFG["generated"]["cmd"] and not shared):
+        take_base(s, spec, issue, a.also)
     # Gates run on what will be on the base: here for a shared checkout or a
     # pull request, after the merge otherwise.
     if not a.no_verify and not verify(r, name, s, a.also, with_gates=shared or s["land"] == "pr"):
         die(f"{name} not landed. Send the failure to its worker, or `bd reopen {issue['id']}` with the evidence.")
     reason = (issue.get("close_reason") or "").strip()
-    msg = ["-m", issue["title"], "-m", f"Bead {issue['id']} ({name})."]
-    msg += ["-m", reason] if reason else []
-    msg += ["-m", s["trailer"]] if s["trailer"] else []
+    msg = message(s, name, issue)
     summary = reason.splitlines()[0] if reason else ""
     paths = spec.owns + list(a.also)
     url = ""
@@ -1223,15 +1477,7 @@ def land(a, r, name, spec, issue, s):
             print(git("log", "--oneline", "-1"))
             Attempt.note(**commit_facts(ROOT, "HEAD^1"))
     else:
-        # Only the bead's own paths: files a Verify: run wrote elsewhere in the
-        # worktree (build output, generated docs) stay out of the commit.
-        stage(paths, wd)
-        stray = [l[3:] for l in run(["git", "status", "--porcelain"], cwd=wd, env=ENV).stdout.splitlines()
-                 if l[:2] != "  " and not spec.owned(l[3:].strip('"')) and l[3:] not in a.also]
-        if stray:
-            print("left out of the commit (outside the bead's paths): " + ", ".join(stray[:10]), file=sys.stderr)
-        if not git_ok("diff", "--cached", "--quiet", cwd=wd):
-            git("commit", "-q", *msg, cwd=wd)
+        commit_work(s, spec, issue, a.also)
         if s["land"] == "pr":
             if not a.no_verify and not ratchet(wd, name, a.accept):
                 sys.exit(1)
@@ -1412,7 +1658,7 @@ def bisect(base, a):
 
 
 def cmd_times(a):
-    """Every check in the evidence, by command: where the time went."""
+    """Every check in the evidence, by command, then the sessions' own commands: where the time went."""
     rows = {}
     for path in EVIDENCE.glob("*/2*.json"):
         for c in json.loads(path.read_text())["checks"]:
@@ -1425,6 +1671,10 @@ def cmd_times(a):
     for (kind, cmd), r in sorted(rows.items(), key=lambda x: -sum(x[1]["s"]))[:a.top]:
         s = sorted(r["s"]) or [0]
         print(f"{sum(s) / (total or 1):6.0%} {len(r['s']):7} {r['failed']:7} {r['reused']:7} {s[len(s) // 2]:9.0f} {s[-1]:7.0f}  {kind}: {' '.join(cmd.split())[:100]}")
+    keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    import sessions
+    sys.dont_write_bytecode = keep
+    sessions.report(sys.modules[__name__], a.days, a.top)
 
 
 def cmd_ship(a):
@@ -1605,8 +1855,13 @@ def check_specs(sp, ids, done):
             if x in reach(y) or y in reach(x):
                 continue
             both = [o for o in sp[x].owns if sp[y].owned(o)] + [o for o in sp[y].owns if sp[x].owned(o)]
-            if both:
-                problem([x, y], f"{x} and {y} can run at the same time and both own {both[0]}")
+            silent = [o for o in both if not (within(o, sp[x].shares) and within(o, sp[y].shares))]
+            if silent:
+                problem([x, y], f"{x} and {y} can run at the same time and both own {silent[0]}. Write Shares: `{silent[0]}` "
+                                f"in both, and the second to land merges the first; or a Dep, only if one builds on the other")
+            elif both:
+                note([x, y], f"{x} and {y} share {', '.join(dict.fromkeys(both))}: they may run together, and the second to land "
+                             f"is checked with the first merged")
     return out
 
 
@@ -1732,12 +1987,15 @@ def main():
     add("full", cmd_full, (["--epic"], {"default": ""}), (["--again"], {"action": "store_true"}),
         (["--bisect"], {"action": "store_true"}), (["--cmd"], {"dest": "only", "help": "bisect with this command instead: the failing test alone"}),
         (["--good"], {"metavar": "COMMIT"}))
-    add("times", cmd_times, (["--top"], {"type": int, "default": 15}))
+    add("times", cmd_times, (["--top"], {"type": int, "default": 15}),
+        (["--days"], {"type": float, "default": 7, "help": "how far back to read session logs"}))
     add("ship", cmd_ship, (["--epic"], {}), (["--title"], {}), (["--force"], {"action": "store_true"}))
     add("block", cmd_block, NAME, (["--note"], {"required": True}))
     add("unblock", cmd_unblock, NAME, (["--note"], {}))
     add("file", cmd_file, NAME, (["--title"], {"required": True}),
-        (["--owns"], {"action": "append", "default": []}), (["--deps"], {"action": "append", "default": []}),
+        (["--owns"], {"action": "append", "default": []}),
+        (["--shares"], {"action": "append", "default": [], "help": "a path that other beads change at the same time"}),
+        (["--deps"], {"action": "append", "default": []}),
         (["--verify"], {"action": "append", "default": []}), (["--from"], {"dest": "source", "default": ""}),
         (["--epic"], {"default": ""}), (["--body"], {"default": ""}), (["--person"], {"action": "store_true"}))
     add("scout", cmd_scout, (["--mark"], {"action": "store_true"}), (["--no-measure"], {"action": "store_true"}))
@@ -1750,7 +2008,7 @@ def main():
     a = p.parse_args()
     if not a.cmd:
         p.print_help(); return
-    for key in ("owns", "deps"):
+    for key in ("owns", "shares", "deps"):
         if hasattr(a, key):
             setattr(a, key, [x.strip() for v in getattr(a, key) for x in v.split(",") if x.strip()])
     a.fn(a)
