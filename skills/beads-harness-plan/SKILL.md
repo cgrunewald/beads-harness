@@ -167,8 +167,8 @@ Never write `harness/reviews.json`, call the page's server, or set
 `required = false`, set by them, run `harness/bh seed` instead.
 
 Check with `harness/bh status`. Wave 1 should be several beads
-wide. Spec files can be in any order; dependencies added to a spec later
-are picked up by running `seed` again. Commit the specs, `config.toml`,
+wide. Spec files can be in any order; dependencies added to a
+spec later, or taken out of it, are picked up by running `seed` again. Commit the specs, `config.toml`,
 `CONTRACTS.md`, `harness/reviews.json`, and `harness/ids.json`.
 
 If the run should keep going past this plan on its own, set up

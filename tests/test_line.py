@@ -3,7 +3,7 @@ finished work, stuck-line warnings, the time budget, generated files, links that
 
     python3 -m unittest discover -s tests -p test_line.py
 """
-import json, subprocess, time, unittest
+import json, re, subprocess, time, unittest
 
 import test_gates
 import test_review as common
@@ -240,6 +240,42 @@ class Budget(Line):
         (self.h / "config.toml").write_text("[review]\nrequired = false\n")
         said = self.bh("start", "01-a").stdout
         self.assertNotIn("hours", said); self.assertNotIn("{{", said)
+
+
+class Links(Line):
+    def deps(self, name, deps):
+        f = self.h / "beads" / f"{name}.md"
+        f.write_text(re.sub("(?m)^Deps:.*$", f"Deps: {deps}", f.read_text()))
+
+    def setUp(self):
+        super().setUp()
+        for n in ("01-a", "02-b", "03-c"):
+            self.spec(n)
+        self.spec("04-d", deps="01-a, 02-b")
+        self.header("04-d", "From: 03-c", "Epic: x")
+        self.bh("seed")
+
+    def test_a_dependency_taken_out_of_the_spec_goes(self):
+        before = self.links("04-d")
+        self.assertIn(("01-a", "blocks"), before)
+        self.deps("04-d", "02-b")
+        self.assertIn("04-d: no longer waits for 01-a", self.bh("seed").stdout)
+        self.assertEqual(before - self.links("04-d"), {("01-a", "blocks")})
+        self.assertEqual(self.bh("seed").stdout, "")
+        self.deps("04-d", "01-a"); self.bh("seed")  # one added later goes the same way
+        self.deps("04-d", "none"); self.bh("seed")
+        self.assertEqual({t for _, t in self.links("04-d")}, {"discovered-from", "parent-child"})
+
+    def test_a_link_made_by_hand_stays_and_is_named(self):
+        common.sh("bd", "dep", "add", self.ids()["02-b"], self.ids()["03-c"], cwd=self.root)
+        self.assertIn("02-b: still waits for 03-c", self.bh("seed").stdout)
+        self.assertIn(("03-c", "blocks"), self.links("02-b"))
+
+    def test_a_bead_from_before_bh_kept_count_keeps_its_links(self):
+        common.sh("bd", "update", self.ids()["04-d"], "--unset-metadata", "seed_deps", cwd=self.root)
+        self.deps("04-d", "02-b")
+        self.assertIn("bd dep remove", self.bh("seed").stdout)
+        self.assertIn(("01-a", "blocks"), self.links("04-d"))
 
 
 if __name__ == "__main__":

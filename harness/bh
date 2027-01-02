@@ -11,7 +11,8 @@
   bh block NAME --note Q    park a bead on a question for the person (unblock: bh unblock)
   bh review [--wait]        open the page where the person accepts proposed beads and
                             follows progress and evidence; --wait returns their verdicts
-  bh seed                   create beads from the accepted specs (safe to run again)
+  bh seed                   create beads from the accepted specs, and bring their dependencies
+                            in step with Deps: (safe to run again)
   bh file NAME --title ...  propose a new bead (follow-ups, self-filed work)
   bh scout                  what to file next: goal, measures, leftovers, budget
   bh measure [--record]     run the measures in config.toml
@@ -659,6 +660,12 @@ def cmd_seed(a=None):
         seed()
 
 
+def made_by_seed(bead):
+    """Ids of the beads that seed made this one wait for. Kept on the bead, so that
+    a link that a person added with `bd dep add` is never taken for one of them."""
+    return set(((bead.get("metadata") or {}).get("seed_deps") or "").split())
+
+
 def seed():
     sp, ids, reviews = specs(), load_ids(), load_reviews()
     held, did = {}, False
@@ -699,12 +706,31 @@ def seed():
             # A dependency added to the spec after seeding is added to the bead.
             if existing is None:
                 existing = {i["id"]: i for i in json.loads(bd("list", "--all", "--json", "--limit", "0") or "[]")}
-            have = {d["depends_on_id"] for d in (existing.get(ids[name], {}).get("dependencies") or [])}
+            bead = existing.get(ids[name], {})
+            have = {d["depends_on_id"] for d in (bead.get("dependencies") or [])}
+            made = made_by_seed(bead)
+            # A dependency taken out of the spec goes, if seed made the link.
+            for d in (bead.get("dependencies") or []) if bead.get("status") != "closed" else []:
+                other = d["depends_on_id"]
+                if d.get("type") != "blocks" or other in [ids.get(x) for x in s.deps]:
+                    continue
+                label = next((k for k, v in ids.items() if v == other), other)
+                if other in made:
+                    bd("dep", "remove", ids[name], other)
+                    made.discard(other)
+                    bd("update", ids[name], "--set-metadata", f"seed_deps={' '.join(sorted(made))}")
+                    did = True
+                    print(f"{name}: no longer waits for {label}")
+                else:
+                    print(f"{name}: still waits for {label}, which is not in its Deps:. bh did not make that link, or made it before it "
+                          f"kept count, so it stays. To remove it: bd dep remove {ids[name]} {other}")
             for d in s.deps:
                 if d not in ids:
                     held[f"{name} -> {d}"] = f"the new dependency is added once {d} is a bead"
                 elif ids[d] not in have:
                     bd("dep", "add", ids[name], ids[d])
+                    made.add(ids[d])
+                    bd("update", ids[name], "--set-metadata", f"seed_deps={' '.join(sorted(made))}")
                     did = True
                     print(f"{name}: now waits for {d}")
             continue
@@ -713,6 +739,8 @@ def seed():
         deps = [ids[d] for d in s.deps]
         if s.one("from") in ids and s.one("from") not in s.deps:  # bd allows one link per pair
             deps.append(f"discovered-from:{ids[s.one('from')]}")
+        if s.deps:
+            args += ["--metadata", json.dumps({"seed_deps": " ".join(sorted(ids[d] for d in s.deps))})]
         if s.one("filed") == "self":
             args[args.index("--labels") + 1] += ",self-filed"
         if deps:

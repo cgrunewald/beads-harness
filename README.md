@@ -234,7 +234,7 @@ ratchet = true                     # bh land refuses a bead that lowers it
 | `bh land NAME` | Verify, then commit, merge, push or open a pull request. Safe to run again. |
 | `bh block NAME --note Q` | Park a bead on a question; the rest keeps going. |
 | `bh review [--wait]` | Open the review page; `--wait` returns when you send your review, and prints it. |
-| `bh seed` | Create beads from the accepted specs; adds new specs and dependencies. |
+| `bh seed` | Create beads from the accepted specs; adds new specs, and adds or removes dependencies as `Deps:` changed. |
 | `bh file NAME ...` | Propose a bead (follow-ups, self-filed work). |
 | `bh scout` | What to file next. |
 | `bh measure [--record]` | Run the measures. |

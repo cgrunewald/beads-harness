@@ -232,7 +232,7 @@ Run `source harness/env.sh` first in every shell.
 | `harness/bh land NAME` | Ownership, `Verify:` commands, gates; then commit, merge, push or pull request. |
 | `harness/bh block NAME --note Q` | Park a bead on a question for the person (`unblock` to resume). |
 | `harness/bh review [--wait]` | Open the page where the person accepts proposed beads and follows progress and evidence. `--wait` returns their verdicts; `--stop` ends the server. |
-| `harness/bh seed` | Create beads from the accepted specs in `harness/beads/`. Adds new dependencies. |
+| `harness/bh seed` | Create beads from the accepted specs in `harness/beads/`. Adds dependencies that are new in `Deps:` and removes those taken out, if `seed` made them; links made with `bd` stay. |
 | `harness/bh file NAME ...` | Propose a new bead: write its spec. |
 | `harness/bh scout` | What to file next: goal, measures, what beads left behind, budget. |
 | `harness/bh full [--bisect]` | The whole suite on the base branch, in its own worktree. Run it in the background when it is due. `--bisect [--cmd TEST]` finds the commit that turned it red. |
