@@ -8,140 +8,164 @@
 <style>
 :root {
   color-scheme: light dark;
-  --mat: #d9e1e6; --mat-row: #cfd9df; --sheet: #f7f9fa; --ink: #1b2b3d; --soft: #51647a; --line: #b9c6cf;
-  --thread: #8da0b0; --cobalt: #2a55b0; --on-cobalt: #fff; --turquoise: #178a90; --ochre: #b9780c; --jade: #2b7a55;
-  --garnet: #a52a41; --code: #e9eef1; --add: #d5ecdf; --del: #f6dade;
+  --back: #e4eaed; --list: #eff3f5; --sheet: #ffffff; --ink: #1b2b3d; --soft: #566a7e; --line: #d3dce1; --pick: #d9e4f5;
+  --thread: #8da0b0; --cobalt: #2a55b0; --on-cobalt: #fff; --turquoise: #14797f; --ochre: #9a6206; --jade: #246b49;
+  --garnet: #a52a41; --code: #edf1f4; --add: #d5ecdf; --del: #f6dade; --warn: #fbecef;
   --ui: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --mat: #1a2734; --mat-row: #203040; --sheet: #22313f; --ink: #e3ebf1; --soft: #a3b4c3; --line: #3b4e60;
-    --thread: #587085; --cobalt: #8fb0f5; --on-cobalt: #14202c; --turquoise: #4fc3c7; --ochre: #e6ad4c; --jade: #6cc79a;
-    --garnet: #f0899a; --code: #192531; --add: #1f4636; --del: #552c37;
+    --back: #14202b; --list: #1a2835; --sheet: #20303e; --ink: #e5ecf1; --soft: #a3b4c3; --line: #33475a; --pick: #2b4363;
+    --thread: #6a8297; --cobalt: #94b4f7; --on-cobalt: #14202c; --turquoise: #55c6ca; --ochre: #e6ad4c; --jade: #72cc9f;
+    --garnet: #f2909f; --code: #172530; --add: #1f4636; --del: #552c37; --warn: #412a36;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--mat); color: var(--ink); font: 15px/1.5 var(--ui); height: 100vh;
-  display: flex; flex-direction: column; }
-button, textarea { font: inherit; color: inherit; }
+body { margin: 0; background: var(--back); color: var(--ink); font: 15px/1.5 var(--ui); height: 100vh; display: flex; flex-direction: column; }
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
-h1, h2, h3, p { margin: 0; }
+h1, h2, h3, p, ul, ol { margin: 0; }
+[hidden] { display: none !important; }
 
-header { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; padding: 14px 24px; }
-h1 { font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
-header .branch { color: var(--soft); font-size: 14px; margin-right: auto; }
-.legend { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; margin: 0; padding: 0; list-style: none; }
-.legend li { display: flex; align-items: center; gap: 6px; }
-.glyph { width: 26px; height: 26px; flex: none; display: block; }
-.legend .glyph { width: 18px; height: 18px; }
-#banner { padding: 8px 24px; background: var(--garnet); color: var(--sheet); white-space: pre-wrap; }
+header { display: flex; flex-wrap: wrap; gap: 4px 32px; align-items: end; padding: 12px 20px 0; border-bottom: 1px solid var(--line); }
+h1 { font-size: 17px; font-weight: 600; padding-bottom: 11px; }
+h1 b { font-weight: 600; }
+h1 span { font-weight: 400; color: var(--soft); font-size: 14px; margin-left: 6px; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 12px 8px; color: var(--soft); font-weight: 500; }
+nav button:hover { color: var(--ink); }
+nav button[aria-current=true] { color: var(--ink); border-color: var(--cobalt); }
+nav button { white-space: nowrap; }
+nav i { font-style: normal; font-variant-numeric: tabular-nums; margin-left: 5px; opacity: .75; }
+nav i.call { background: var(--cobalt); color: var(--on-cobalt); opacity: 1; border-radius: 10px; padding: 1px 8px; font-size: 13px; }
+#banner { padding: 8px 20px; background: var(--garnet); color: var(--sheet); white-space: pre-wrap; }
 #banner:empty { display: none; }
 #banner.good { background: var(--jade); }
 
-main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1fr); min-height: 0; flex: 1; }
-#chart { position: relative; overflow: auto; padding: 0 24px 32px; }
-#chart svg.threads { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
-.threads path { fill: none; stroke: var(--thread); stroke-width: 1.2; opacity: .5; }
-.threads path.near { stroke: var(--cobalt); stroke-width: 2.4; opacity: 1; }
-.wave { position: relative; display: grid; grid-template-columns: 58px 1fr; padding: 14px 0 26px; }
-.wave h2 { font-size: 14px; font-weight: 500; color: var(--soft); padding-top: 9px; }
-.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 10px 14px; }
-.bead { display: flex; gap: 9px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 7px;
-  border-radius: 20px; cursor: pointer; min-width: 0; position: relative; }
-.bead:hover { background: var(--mat-row); }
-.bead[aria-current=true] { background: var(--sheet); }
-.bead span { min-width: 0; line-height: 1.3; padding-top: 3px; }
-.bead b { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.bead small { color: var(--soft); font-size: 13px; display: block; }
-.bead small.warn { color: var(--garnet); }
-.empty { max-width: 46ch; padding: 48px 0; color: var(--soft); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+#left { background: var(--list); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+#find { margin: 12px 14px 4px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+#list { overflow: auto; flex: 1; padding: 4px 8px 16px; scroll-padding: 40px; }
+#list h2 { font-size: 14px; font-weight: 600; padding: 14px 8px 4px; display: flex; justify-content: space-between; }
+#list h2 span { font-weight: 400; color: var(--soft); }
+.item { display: grid; grid-template-columns: 16px 1fr; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px;
+  padding: 8px; line-height: 1.35; }
+.item:hover { background: var(--back); }
+.item[aria-current=true] { background: var(--pick); }
+.item .glyph { margin-top: 2px; }
+.item small { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.item .warn { color: var(--garnet); }
+.glyph { width: 16px; height: 16px; flex: none; display: block; }
+.none { color: var(--soft); padding: 20px 10px; }
+#send { border-top: 1px solid var(--line); padding: 12px 14px; background: var(--sheet); }
+#send p { font-size: 14px; color: var(--soft); margin-bottom: 8px; }
 
-#side { background: var(--sheet); display: grid; grid-template-rows: 1fr auto auto; min-height: 0; min-width: 0; }
-#detail { overflow: auto; padding: 22px 28px 28px; min-width: 0; }
-#detail h2 { font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
-#detail h3 { font-size: 15px; font-weight: 600; margin: 24px 0 6px; }
-.sub { color: var(--soft); font-size: 14px; margin-top: 3px; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 18px 0 0; }
-dt { color: var(--soft); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+#right { background: var(--sheet); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#detail { overflow: auto; flex: 1; }
+.page { max-width: 780px; margin: 0 auto; padding: 32px 36px 48px; }
+.page h2 { font-size: 25px; line-height: 1.25; font-weight: 600; letter-spacing: -.012em; text-wrap: balance; }
+.page h3 { font-size: 17px; font-weight: 600; margin: 30px 0 8px; }
+.sub { color: var(--soft); font-size: 14px; margin-top: 6px; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.flow > span:first-child { color: var(--soft); width: 82px; flex: none; }
+.chip { display: inline-flex; gap: 6px; align-items: center; background: var(--code); border: 0; border-radius: 14px; padding: 3px 11px 3px 7px;
+  font-size: 14px; max-width: 100%; text-align: left; }
+.chip:hover { background: var(--pick); } .chip .glyph { width: 13px; height: 13px; }
+.facts { margin: 20px 0 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 92px 1fr; gap: 8px 14px; }
+.facts dt { color: var(--soft); } .facts dd { margin: 0; min-width: 0; }
 code, pre, .edit { font-family: var(--mono); font-size: 13px; }
 code { background: var(--code); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
-dd code { display: inline-block; margin: 0 6px 3px 0; }
-pre { background: var(--code); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; overflow: auto; max-height: 360px;
-  white-space: pre-wrap; overflow-wrap: anywhere; }
-.text { white-space: pre-wrap; max-width: 76ch; overflow-wrap: anywhere; }
-.callout { border-left: 4px solid var(--garnet); padding: 2px 0 2px 12px; margin-top: 14px; white-space: pre-wrap; }
-.callout.info { border-color: var(--ochre); }
+.facts dd code { display: block; width: fit-content; max-width: 100%; padding: 2px 6px; } .facts dd code + code { margin-top: 4px; }
+pre { background: var(--code); border-radius: 6px; padding: 10px 12px; margin: 8px 0 0; overflow: auto; max-height: 380px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose { font-size: 16px; line-height: 1.6; max-width: 70ch; overflow-wrap: anywhere; }
+.prose p + p, .prose p + ul, .prose p + ol, .prose ul + p, .prose ol + p { margin-top: 12px; }
+.prose ul, .prose ol { padding-left: 26px; } .prose li + li { margin-top: 8px; } .prose li::marker { color: var(--soft); }
+.prose code { font-size: 14px; }
+.callout { border-radius: 8px; background: var(--warn); padding: 10px 14px; margin-top: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.callout.info { background: var(--code); }
 .diff span { display: block; } .diff .add { background: var(--add); } .diff .del { background: var(--del); }
-.link { background: none; border: 0; padding: 0; color: var(--cobalt); text-decoration: underline; cursor: pointer; }
 a { color: var(--cobalt); overflow-wrap: anywhere; }
-details { margin-top: 6px; } summary { cursor: pointer; }
-.callout + .check { margin-top: 14px; }
-.check { padding: 6px 0; border-top: 1px solid var(--line); }
-.check:last-of-type { border-bottom: 1px solid var(--line); }
-.check summary, .check > div { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; align-items: baseline; }
-.check summary { grid-template-columns: 74px 1fr auto auto; }
-.more { color: var(--cobalt); text-decoration: underline; }
+.fold { border-top: 1px solid var(--line); } .fold:last-child { border-bottom: 1px solid var(--line); }
+.folds { margin-top: 32px; }
+.fold > summary { padding: 11px 2px; font-weight: 500; } .fold > summary span { color: var(--soft); font-weight: 400; margin-left: 8px; }
+.fold > :not(summary) { margin-bottom: 16px; }
+summary { cursor: pointer; }
+.check { padding: 8px 0; border-top: 1px solid var(--line); }
+.check summary, .check > div { display: grid; grid-template-columns: 64px 1fr auto auto; gap: 12px; align-items: baseline; }
 .check summary { list-style: none; } .check summary::-webkit-details-marker { display: none; }
-.pass { color: var(--jade); font-weight: 600; } .fail { color: var(--garnet); font-weight: 600; }
-.busy { color: var(--ochre); font-weight: 600; } .quiet { color: var(--soft); }
-.files { margin: 0; padding: 0; list-style: none; } .files li { display: flex; gap: 10px; justify-content: space-between; }
-.time { list-style: none; margin: 0; padding: 0; }
-.time li { display: grid; grid-template-columns: 138px 1fr; gap: 10px; overflow-wrap: anywhere; }
+.more { color: var(--cobalt); text-decoration: underline; }
+.pass { color: var(--jade); font-weight: 600; } .fail { color: var(--garnet); font-weight: 600; } .busy { color: var(--ochre); font-weight: 600; }
+.quiet { color: var(--soft); }
+.files { padding: 0; list-style: none; } .files li { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0; }
+.time { list-style: none; padding: 0; } .time li { display: grid; grid-template-columns: 138px 1fr; gap: 12px; overflow-wrap: anywhere; padding: 2px 0; }
 .time time { color: var(--soft); }
 
-#act, #send { border-top: 1px solid var(--line); padding: 14px 28px; }
+#act { border-top: 1px solid var(--line); }
 #act:empty, #send:empty { display: none; }
-textarea { width: 100%; background: var(--mat); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical;
-  display: block; }
-label { display: block; font-size: 14px; color: var(--soft); margin-bottom: 4px; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
-.btn { border: 1px solid var(--thread); background: none; border-radius: 18px; padding: 6px 16px; cursor: pointer; font-weight: 500; }
-.btn:hover { background: var(--mat-row); }
+#act > div { max-width: 780px; margin: 0 auto; padding: 14px 36px; }
+textarea { width: 100%; background: var(--sheet); border: 1px solid var(--thread); border-radius: 8px; padding: 8px 12px; resize: vertical; display: block; }
+label { display: block; margin-bottom: 6px; font-weight: 500; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+textarea + .buttons { margin-top: 10px; }
+.btn { border: 1px solid var(--thread); background: none; border-radius: 8px; padding: 7px 16px; font-weight: 500; }
+.btn:hover { background: var(--code); }
 .btn.main { background: var(--cobalt); border-color: var(--cobalt); color: var(--on-cobalt); }
-.btn.main:hover { filter: brightness(1.08); }
-.btn:disabled { opacity: .5; cursor: default; }
+.btn.main:hover { filter: brightness(1.1); } .btn:disabled { opacity: .5; cursor: default; }
+.btn.plain { border-color: transparent; color: var(--cobalt); padding-inline: 8px; }
+.push { margin-left: auto; }
 kbd { font: 12px var(--mono); opacity: .7; margin-left: 6px; }
-.edit { min-height: 45vh; }
-@media (max-width: 860px) {
-  body { height: auto; display: block; } main { display: block; } #chart { overflow: visible; }
-  #detail { padding: 20px; } #act, #send { padding: 14px 20px; } .wave { grid-template-columns: 1fr; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .glyph .live { animation: turn 2.4s linear infinite; transform-origin: 12px 12px; }
-  @keyframes turn { to { transform: rotate(360deg); } }
+.edit { min-height: 60vh; margin-top: 16px; }
+
+#map { flex: 1; overflow: auto; position: relative; }
+#map svg.edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+.edges path { fill: none; stroke: var(--thread); stroke-width: 1.4; opacity: .6; }
+.edges path.near { stroke: var(--cobalt); stroke-width: 2.4; opacity: 1; }
+.node { position: absolute; display: flex; gap: 8px; align-items: center; text-align: left; background: var(--sheet); border: 1px solid var(--line);
+  border-radius: 10px; padding: 0 12px; font-size: 14px; line-height: 1.25; }
+.node:hover, .node:focus-visible { border-color: var(--cobalt); }
+.node b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.key { position: sticky; left: 0; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 14px 20px; font-size: 14px; background: var(--back); width: 100%; }
+.key span { display: flex; gap: 6px; align-items: center; }
+@media (max-width: 820px) {
+  body { height: auto; min-height: 100vh; } main { display: block; } #list { max-height: 44vh; }
+  .page { padding: 24px 18px; } #act { position: sticky; bottom: 0; background: var(--sheet); } #act > div { padding: 10px 18px; }
+  kbd { display: none; } header { padding-inline: 12px; } nav button { padding-inline: 8px; }
 }
 </style>
 </head>
 <body>
-<header><h1 id="project">Bead review</h1><span class="branch" id="branch"></span><ul class="legend" id="legend"></ul></header>
+<header><h1><b id="project">Beads</b><span id="branch"></span></h1><nav id="tabs" aria-label="Views"></nav></header>
 <div id="banner" role="status"></div>
-<main>
-  <section id="chart" aria-label="Beads by wave"></section>
-  <section id="side" aria-label="Selected bead"><div id="detail"></div><div id="act"></div><div id="send"></div></section>
+<main id="split">
+  <section id="left" aria-label="Beads"><input id="find" type="search" placeholder="Search by name or title" aria-label="Search beads"><div id="list"></div><div id="send"></div></section>
+  <section id="right" aria-label="Selected bead"><div id="detail"></div><div id="act"></div></section>
 </main>
+<section id="map" aria-label="Map of unfinished beads" hidden></section>
 <script nonce="__NONCE__">
 "use strict";
 const TOKEN = "__TOKEN__";
 const $ = id => document.getElementById(id);
-// name -> what a person calls it, colour, and how full the bead is
+// state -> what a person calls it, colour, how full the mark is, its view
 const STATES = {
-  "proposed":    ["To review", "ink", 0],
-  "changes":     ["Changes asked", "garnet", 0],
-  "accepted":    ["Accepted", "cobalt", .5],
-  "needs-you":   ["Needs your answer", "garnet", 1],
-  "waiting":     ["Waiting", "thread", 1],
-  "ready":       ["Ready", "turquoise", 1],
-  "in-progress": ["In progress", "ochre", .5],
-  "to-land":     ["Done, not checked", "ochre", 1],
-  "landed":      ["Landed", "jade", 1],
-  "rejected":    ["Rejected", "thread", 0],
-  "missing":     ["Bead not found", "garnet", 0],
+  "proposed":    ["To review", "ink", 0, "review"],
+  "changes":     ["Changes asked", "garnet", 0, "review"],
+  "accepted":    ["Accepted", "cobalt", .5, "review"],
+  "rejected":    ["Rejected", "thread", 0, "review"],
+  "needs-you":   ["Needs your answer", "garnet", 1, "running"],
+  "to-land":     ["Done, waiting to land", "ochre", 1, "running"],
+  "in-progress": ["In progress", "ochre", .5, "running"],
+  "ready":       ["Ready to start", "turquoise", 1, "running"],
+  "waiting":     ["Waiting for other beads", "thread", .5, "running"],
+  "missing":     ["Bead not found", "garnet", 0, "running"],
+  "landed":      ["Landed", "jade", 1, "landed"],
 };
-const PROPOSAL = ["proposed", "changes", "accepted", "rejected"];
-let S = null, D = null, sel = decodeURIComponent(location.hash.slice(1)), editing = null, busy = false;
-const drafts = {}, open = new Set();
-let shown = "", acted = "", sent = "";
+const TABS = { review: "Review", running: "Running", landed: "Landed", map: "Map" };
+const viewOf = b => STATES[b.state][3], isNew = b => viewOf(b) === "review";
+let S = null, D = null, sel = "", tab = "", editing = "", asking = "", busy = false, find = "", sure = false;
+const drafts = {}, open = new Set(), last = {};
+let shown = "", acted = "", sent = "", mapped = "", listed = "";
 
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -160,19 +184,12 @@ function svg(tag, props, ...kids) {
   e.append(...kids);
   return e;
 }
-// A bead seen from its hole: a ring. Hollow until accepted, whole when done.
+// A bead: hollow until accepted, half while it moves, whole when done.
 function glyph(state) {
-  const [, color, full] = STATES[state] || STATES.missing, c = `var(--${color})`;
-  const g = svg("svg", { class: "glyph", viewBox: "0 0 24 24", "aria-hidden": "true" });
-  if (full === 1) {
-    g.append(svg("circle", { cx: 12, cy: 12, r: 6.7, fill: "none", stroke: c, "stroke-width": 7 }));
-  } else {
-    g.append(svg("circle", { cx: 12, cy: 12, r: 9.6, fill: "var(--mat)", stroke: c, "stroke-width": 1.8 }),
-             svg("circle", { cx: 12, cy: 12, r: 3.2, fill: "none", stroke: c, "stroke-width": 1.4 }));
-    if (full) g.append(svg("path", { d: "M5.3 12 A6.7 6.7 0 0 1 18.7 12", fill: "none", stroke: c, "stroke-width": 6,
-                                     class: state === "in-progress" ? "live" : "" }));
-    if (state === "rejected") g.append(svg("path", { d: "M5 19 L19 5", stroke: c, "stroke-width": 1.8 }));
-  }
+  const [, color, full] = STATES[state], c = `var(--${color})`, g = svg("svg", { class: "glyph", viewBox: "0 0 16 16", "aria-hidden": "true" });
+  g.append(svg("circle", { cx: 8, cy: 8, r: 6.2, fill: full === 1 ? c : "none", stroke: c, "stroke-width": 1.8 }));
+  if (full === .5) g.append(svg("path", { d: "M1.8 8 A6.2 6.2 0 0 0 14.2 8 Z", fill: c }));
+  if (state === "rejected") g.append(svg("path", { d: "M3.6 12.4 L12.4 3.6", stroke: c, "stroke-width": 1.8 }));
   return g;
 }
 
@@ -189,100 +206,128 @@ async function api(path, data) {
 function say(text, good) { $("banner").textContent = text || ""; $("banner").className = good ? "good" : ""; }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 const bead = n => S.beads.find(b => b.name === n);
-const inOrder = () => [...S.beads].sort((a, b) => a.wave - b.wave);
+const users = n => S.beads.filter(b => b.deps.includes(n)).map(b => b.name);
+// "store: orders on sqlite" in 03-store reads as "Orders on sqlite"
+function title(b) {
+  const [, tag, rest] = b.title.match(/^([\w.-]+):\s+(.+)$/) || [];
+  const t = rest && b.name.endsWith(tag) ? rest : b.title;
+  return t[0].toUpperCase() + t.slice(1);
+}
+const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+function ago(t) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000));
+  return m < 60 ? `${m} min` : m < 2880 ? plural(Math.round(m / 60), "hour") : plural(Math.round(m / 1440), "day");
+}
 
 function hint(b) {
   const l = b.last;
-  if (b.state === "needs-you") return [STATES[b.state][0], true];
-  if (b.problems.length) return [plural(b.problems.length, "problem"), true];
+  if (b.state === "needs-you") return [b.question.split("\n")[0].slice(0, 110) || "Needs your answer", true];
+  if (b.problems.length) return [b.problems[0], true];
   if (l && l.result === "running") return [l.what === "land" ? "Landing now" : "Checking now"];
-  if (b.state === "to-land" && l && l.result === "refused") return ["Landing refused", true];
-  if (b.state === "landed") return l && l.no_verify ? ["Landed without checks", true]
-    : l && l.what === "land" ? [`${l.passed} of ${plural(l.checks, "check")} passed`] : ["No evidence saved"];
-  if (b.edited && b.state === "proposed") return ["Edited since you reviewed it"];
-  if (b.edited) return ["Spec edited since you accepted it", true];
+  if (b.state === "to-land") return l && l.result === "refused" ? ["Landing refused", true] : ["The worker is done"];
+  if (b.state === "landed") return l && l.no_verify ? ["Landed without checks", true] : [b.since ? when(b.since) : ""];
+  if (b.edited) return [b.state === "proposed" ? "Edited since you reviewed it" : "Spec edited since you accepted it", b.state !== "proposed"];
   if (b.state === "waiting") return ["Waits for " + b.waits.map(w => w.split(" ")[0]).join(", ")];
+  if (b.state === "in-progress" && b.since) return [`For ${ago(b.since)}`];
+  if (b.state === "changes") return [b.comment.slice(0, 110)];
   if (b.state === "proposed" && b.self_filed) return ["Filed by the agent"];
-  return [STATES[b.state][0]];
+  return [""];
 }
-
-function drawChart() {
-  const box = $("chart"), top = box.scrollTop, focus = document.activeElement?.dataset?.bead;
-  if (!S.beads.length) {
-    box.replaceChildren(h("p", { class: "empty" }, "There are no bead specs yet. Ask your agent to bead out a goal. " +
-      "Each spec it writes in harness/beads/ appears here for you to accept."));
-    return;
-  }
-  const waves = [...new Set(S.beads.map(b => b.wave))].sort((a, b) => a - b);
-  box.replaceChildren(svg("svg", { class: "threads", "aria-hidden": "true" }), ...waves.map(w =>
-    h("div", { class: "wave" }, h("h2", {}, `Wave ${w}`), h("div", { class: "row" }, S.beads.filter(b => b.wave === w).map(b => {
-      const [text, warn] = hint(b);
-      return h("button", { class: "bead", "data-bead": b.name, "aria-current": String(b.name === sel), title: b.title,
-                           onclick: () => select(b.name) },
-        glyph(b.state), h("span", {}, h("b", {}, b.name), h("small", { class: warn ? "warn" : "" }, text)));
-    })))));
-  box.scrollTop = top;
-  if (focus) box.querySelector(`[data-bead="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-  drawThreads();
+function rows() {
+  const q = find.toLowerCase(), all = S.beads.filter(b => viewOf(b) === tab && (!q || (b.name + " " + b.title).toLowerCase().includes(q)));
+  if (tab === "landed") return [["", all.sort((a, b) => b.since.localeCompare(a.since) || b.name.localeCompare(a.name, [], { numeric: true }))]];
+  // dependencies before what needs them, so a plan reads from its start
+  all.sort((a, b) => a.wave - b.wave || a.name.localeCompare(b.name, [], { numeric: true }));
+  return Object.keys(STATES).map(s => [s, all.filter(b => b.state === s)]).filter(([, l]) => l.length);
 }
-function drawThreads() {
-  const box = $("chart"), layer = box.querySelector(".threads");
-  if (!layer) return;
-  layer.replaceChildren();
-  layer.setAttribute("width", 0); layer.setAttribute("height", 0);
-  layer.setAttribute("width", box.scrollWidth); layer.setAttribute("height", box.scrollHeight);
-  const zero = box.getBoundingClientRect(), at = {};
-  for (const e of box.querySelectorAll(".bead")) {
-    const r = e.querySelector(".glyph").getBoundingClientRect();
-    at[e.dataset.bead] = { x: r.left - zero.left + box.scrollLeft + r.width / 2, y: r.top - zero.top + box.scrollTop, h: r.height };
-  }
-  const near = [];
-  for (const b of S.beads) for (const d of b.deps) {
-    const p = at[d], q = at[b.name];
-    if (!p || !q) continue;
-    const y1 = p.y + p.h, y2 = q.y, bend = Math.max(18, (y2 - y1) / 2);
-    // A thread through a third bead would read as a dependency on it: bow around.
-    const others = Object.entries(at).filter(([n]) => n !== d && n !== b.name).map(([, o]) => o);
-    const clear = o => {
-      for (let t = .04; t < 1; t += .04) {
-        const u = 1 - t, x = p.x * (u ** 3 + 3 * u * u * t) + q.x * (t ** 3 + 3 * u * t * t) + o * 3 * u * t;
-        const y = y1 * u ** 3 + 3 * (y1 + bend) * u * u * t + 3 * (y2 - bend) * u * t * t + y2 * t ** 3;
-        if (others.some(g => Math.hypot(x - g.x, y - g.y - g.h / 2) < g.h / 2 + 4)) return false;
-      }
-      return true;
-    };
-    const o = [0, -28, 28, -40, 40, -56, 56, 84, 120].find(clear) || 0;
-    const path = svg("path", { d: `M${p.x} ${y1} C${p.x + o} ${y1 + bend} ${q.x + o} ${y2 - bend} ${q.x} ${y2}` });
-    if (b.name === sel || d === sel) { path.setAttribute("class", "near"); near.push(path); } else layer.append(path);
-  }
-  layer.append(...near);
-}
+const order = () => rows().flatMap(([, l]) => l);
 
 function drawTop() {
   $("project").textContent = S.project;
-  $("branch").textContent = `on ${S.branch}`;
-  document.title = `${S.project}: bead review`;
-  const count = {};
-  S.beads.forEach(b => count[b.state] = (count[b.state] || 0) + 1);
-  $("legend").replaceChildren(...Object.keys(STATES).filter(s => count[s]).map(s =>
-    h("li", {}, glyph(s), `${count[s]} ${STATES[s][0].toLowerCase()}`)));
+  $("branch").textContent = S.branch;
+  const n = v => S.beads.filter(b => viewOf(b) === v).length, todo = S.beads.filter(b => b.state === "proposed").length,
+    asks = S.beads.filter(b => b.state === "needs-you").length;
+  document.title = (todo + asks ? `(${todo + asks}) ` : "") + S.project + " beads";
+  const count = { review: todo ? [todo, true] : [n("review")], running: asks ? [`${asks} to answer`, true] : [n("running")], landed: [n("landed")] };
+  const focus = document.activeElement?.dataset?.tab;
+  $("tabs").replaceChildren(...Object.keys(TABS).map(t => h("button", { "data-tab": t, "aria-current": String(t === tab), onclick: () => go(t) }, TABS[t],
+    count[t] && h("i", { class: count[t][1] ? "call" : "" }, count[t][0]))));
+  if (focus) $("tabs").querySelector(`[data-tab="${focus}"]`).focus();
+}
+const EMPTY = { review: "Nothing to review. When the agent proposes beads, they wait here until you accept them.",
+  running: "Nothing is running. Accepted beads appear here while they are built.", landed: "Nothing has landed yet." };
+function drawList() {
+  const groups = rows(), key = JSON.stringify([tab, sel, groups.map(([s, l]) => [s, l.map(b => [b.name, b.title, hint(b)])])]);
+  if (key === listed) return;
+  listed = key;
+  const box = $("list"), top = box.scrollTop, focus = document.activeElement?.dataset?.bead;
+  box.replaceChildren(...groups.map(([s, l]) => [s && h("h2", {}, STATES[s][0], h("span", {}, l.length)), l.map(b => {
+    const [text, warn] = hint(b);
+    return h("button", { class: "item", "data-bead": b.name, "aria-current": String(b.name === sel), onclick: () => select(b.name) },
+      glyph(b.state), h("span", {}, title(b), h("small", {}, b.name, text && [" ", h("span", { class: warn ? "warn" : "", style: "margin-left:8px" }, text)])));
+  })]).flat(2).filter(Boolean));
+  if (!box.children.length) box.append(h("p", { class: "none" }, find ? `No match for "${find}".` : EMPTY[tab]));
+  box.scrollTop = top;
+  if (focus) box.querySelector(`[data-bead="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
-const codes = list => list.length ? list.map(x => h("code", {}, x)) : "none";
-const names = list => list.length ? list.map((n, i) => [i ? ", " : "", bead(n)
-  ? h("button", { class: "link", onclick: () => select(n) }, n) : n]) : "nothing";
-function fold(key, title, ...body) {
-  const id = sel + "/" + key;
-  return h("details", { open: open.has(id), ontoggle: e => e.target.open ? open.add(id) : open.delete(id) }, h("summary", {}, title), ...body);
+// ---- text
+
+function inline(text) {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map(t => t[0] === "`" && t.length > 2 ? h("code", {}, t.slice(1, -1))
+    : t.startsWith("**") && t.length > 4 ? h("b", {}, t.slice(2, -2)) : t);
 }
-const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// The markdown that specs and reports use: paragraphs, lists, code, headings.
+function prose(text, perLine) {
+  const out = [];
+  let list = null, para = [], fence = null;
+  const flush = () => {
+    const text = para.join(" "), parts = text.split(/(?:^|\s)\(\d\d?\)\s+/);
+    para = [];
+    // "(1) this. (2) that." in running text is a list
+    if (parts.length > 2 && /(^|\s)\(1\)\s/.test(text)) out.push(...(parts[0] ? [h("p", {}, inline(parts[0]))] : []), h("ol", {}, parts.slice(1).map(t => h("li", {}, inline(t)))));
+    else if (text) out.push(h("p", {}, inline(text)));
+  };
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) { if (fence) { out.push(h("pre", {}, fence.join("\n"))); fence = null; } else { flush(); list = null; fence = []; } continue; }
+    if (fence) { fence.push(line); continue; }
+    const item = line.match(/^\s*(?:(\d+)[.)]|[-*])\s+(.*)$/), head = line.match(/^#+\s+(.*)$/);
+    if (!line.trim()) { flush(); list = null; }
+    else if (head) { flush(); list = null; out.push(h("h3", {}, head[1])); }
+    else if (item) {
+      flush();
+      const tag = item[1] ? "OL" : "UL";
+      if (!list || list.tagName !== tag) { list = h(tag.toLowerCase(), { start: item[1] }); out.push(list); }
+      list.append(h("li", {}, inline(item[2])));
+    } else if (list && /^\s/.test(line)) list.lastChild.append(" ", ...inline(line.trim()));
+    else { list = null; para.push(line.trim()); if (perLine) flush(); }
+  }
+  flush();
+  if (fence) out.push(h("pre", {}, fence.join("\n")));
+  // "Built: ..." and the like read as labels
+  for (const p of out) if (p.tagName === "P" && p.firstChild?.nodeType === 3) {
+    const m = p.firstChild.data.match(/^([A-Z][\w() ,'&/-]{0,28}):(?=\s)/);
+    if (m) { p.firstChild.data = p.firstChild.data.slice(m[0].length); p.prepend(h("b", {}, m[0])); }
+  }
+  return h("div", { class: "prose" }, out);
+}
+function fold(key, name, extra, ...body) {
+  const id = sel + "/" + key;
+  return h("details", { class: "fold", open: open.has(id), ontoggle: e => e.target.open ? open.add(id) : open.delete(id) },
+    h("summary", {}, name, extra && h("span", {}, extra)), h("div", {}, ...body));
+}
+function diff(text) {
+  return h("pre", { class: "diff" }, text.split("\n").slice(2).map(l => h("span", { class: l[0] === "+" ? "add" : l[0] === "-" ? "del" : "" }, l || " ")));
+}
+
+// ---- evidence
 
 function checkRow(c, key) {
-  const mark = c.exit === null ? h("span", { class: "busy" }, "Running") : c.exit === 0 ? h("span", { class: "pass" }, "Passed")
-    : h("span", { class: "fail" }, "Failed");
+  const mark = c.exit === null ? h("span", { class: "busy" }, "Running") : c.exit === 0 ? h("span", { class: "pass" }, "Passed") : h("span", { class: "fail" }, "Failed");
   const what = c.kind === "ownership" ? "Changed only the files it owns" : c.kind === "measure" ? ["Measure ", h("code", {}, c.cmd)]
     : [c.kind === "gate" ? "Gate " : "", h("code", {}, c.cmd)];
-  const line = [mark, h("span", {}, what), h("span", { class: "quiet" }, c.seconds == null ? "" : c.seconds < 1 ? "under 1s" : `${c.seconds}s`)];
+  const took = c.reused ? "passed earlier on the same code" : c.seconds == null ? "" : c.seconds < 1 ? "under 1 s" : c.seconds < 90 ? `${Math.round(c.seconds)} s` : `${Math.round(c.seconds / 60)} min`;
+  const line = [mark, h("span", {}, what), h("span", { class: "quiet" }, took)];
   const out = [c.exit ? (c.kind === "ownership" ? "Files outside its paths:\n" : c.kind === "measure" ? "" : `Exit code ${c.exit}\n`) : "",
                c.cut ? "(the start of the output was cut)\n" : "", c.output].join("");
   if (!out.trim()) return h("div", { class: "check" }, h("div", {}, line));
@@ -295,137 +340,250 @@ const RESULT = { landed: ["Landed", "pass"], refused: ["Landing refused", "fail"
   failed: ["Checks failed", "fail"], running: ["Running now", "busy"], stopped: ["Stopped before it finished", "fail"] };
 function attempt(a) {
   const [text, cls] = RESULT[a.result] || [a.result, ""];
-  return [h("p", {}, h("span", { class: cls }, text), " ", h("span", { class: "quiet" }, when(a.at))),
+  return [h("p", { style: "margin:6px 0 10px" }, h("span", { class: cls }, text), h("span", { class: "quiet" }, ` ${when(a.at)}`),
+      a.commit && h("span", { class: "quiet" }, " as commit ", h("code", {}, a.commit.slice(0, 10)))),
     a.no_verify && h("p", { class: "callout" }, "It landed with --no-verify: the harness ran no checks."),
-    a.reason && h("p", { class: "callout" }, a.reason),
-    a.also?.length ? h("p", { class: "callout info" }, "Accepted outside its paths: ", codes(a.also)) : null,
+    a.reason && h("p", { class: "callout", style: "margin:0 0 12px" }, a.reason.replace(/^bh: /, "")),
+    a.also?.length ? h("p", { class: "callout info" }, "Accepted outside its paths: ", a.also.join(", ")) : null,
     a.accept && h("p", { class: "callout info" }, "Accepted a worse measure: " + a.accept),
-    a.checks.map((c, i) => checkRow(c, a.at + i)),
-    (a.commit || a.pr) && h("p", { class: "sub" }, a.commit && ["Commit ", h("code", {}, a.commit.slice(0, 10))]),
-    a.files?.length ? fold("files" + a.at, plural(a.files.length, "file") + " changed", h("ul", { class: "files" }, a.files.map(f =>
-      h("li", {}, h("code", {}, f.path), h("span", {}, h("span", { class: "pass" }, "+" + f.added), " ",
-        h("span", { class: "fail" }, "-" + f.removed)))))) : null];
+    a.checks.map((c, i) => checkRow(c, a.at + i))];
 }
-function diff(text) {
-  return h("pre", { class: "diff" }, text.split("\n").slice(2).map(l =>
-    h("span", { class: l[0] === "+" ? "add" : l[0] === "-" ? "del" : "" }, l || " ")));
+const fileList = files => h("ul", { class: "files" }, files.map(f => h("li", {}, h("code", {}, f.path),
+  h("span", {}, h("span", { class: "pass" }, "+" + f.added), " ", h("span", { class: "fail" }, "-" + f.removed)))));
+
+// ---- one bead
+
+function chips(name, list) {
+  return list.length ? h("div", { class: "flow" }, h("span", {}, name), list.map(n => bead(n)
+    ? h("button", { class: "chip", title: STATES[bead(n).state][0], onclick: () => jump(n) }, glyph(bead(n).state), n) : h("span", {}, n))) : null;
 }
-// The spec's body without the header lines shown above it.
-function prose(body) {
-  const lines = body.split("\n");
-  while (lines.length && (/^[A-Z][A-Za-z-]*:/.test(lines[0]) || !lines[0].trim())) {
-    if (/^Prove:/.test(lines[0])) break;
-    lines.shift();
-  }
-  return lines.join("\n");
-}
+const facts = b => h("dl", { class: "facts" },
+  h("dt", {}, "Changes"), h("dd", {}, b.owns.length ? b.owns.map(x => h("code", {}, x)) : "No paths named"),
+  h("dt", {}, "Proof"), h("dd", {}, b.verify.length ? b.verify.map(x => h("code", {}, x)) : "No command, so nothing can be re-run"),
+  D.lands && [h("dt", {}, "Lands as"), h("dd", {}, D.lands[0].toUpperCase() + D.lands.slice(1))]);
+const sharedFold = () => D.shared.length ? fold("shared", "Rules it shares with other beads", `the same in ${Math.max(...D.shared.map(s => s.beads))} proposals`,
+  D.shared.map(s => h("div", { style: "margin-bottom:12px" }, prose(s.text)))) : null;
 
 function drawDetail() {
   const b = bead(sel), box = $("detail");
-  if (!b || !D || D.name !== sel) { box.replaceChildren(h("p", { class: "sub" }, S.beads.length ? "Select a bead." : "")); return; }
-  const isNew = PROPOSAL.includes(b.state), users = S.beads.filter(x => x.deps.includes(sel)).map(x => x.name);
-  const key = JSON.stringify([b, D, users, editing === sel]);
+  if (!b) { shown = ""; box.replaceChildren(); return; }
+  if (!D || D.name !== sel) { // never another bead's text beside this one's buttons
+    shown = ""; box.dataset.bead = "";
+    return box.replaceChildren(h("div", { class: "page" }, h("h2", {}, title(b)), h("p", { class: "sub" }, b.name)));
+  }
+  const key = JSON.stringify([b, D, users(sel), b.deps.map(d => bead(d)?.state), editing === sel]);
   if (key === shown) return;
   const same = box.dataset.bead === sel, top = box.scrollTop;
   shown = key;
   box.dataset.bead = sel;
   if (editing === sel) {
-    box.replaceChildren(h("h2", {}, `Edit ${sel}`), h("p", { class: "sub" }, "You accept it after saving."),
-      h("textarea", { class: "edit", id: "edit", "aria-label": "Spec text", spellcheck: "false" }));
+    box.replaceChildren(h("div", { class: "page" }, h("h2", {}, `Edit ${sel}`), h("p", { class: "sub" }, "Save, then accept it."),
+      h("textarea", { class: "edit", id: "edit", "aria-label": "Spec text", spellcheck: "false" })));
     $("edit").value = D.text;
     $("edit").focus();
     return;
   }
-  const spec = [
-    h("dl", {}, h("dt", {}, "May change"), h("dd", {}, codes(b.owns)),
-      h("dt", {}, "Proof it must pass"), h("dd", {}, b.verify.length ? codes(b.verify) : "No command, so it cannot be re-run"),
-      h("dt", {}, "Waits for"), h("dd", {}, names(b.deps)), h("dt", {}, "Makes possible"), h("dd", {}, names(users)),
-      D.lands && [h("dt", {}, "Lands as"), h("dd", {}, D.lands)], b.epic && [h("dt", {}, "Epic"), h("dd", {}, b.epic)],
-      b.from && [h("dt", {}, "Came from"), h("dd", {}, names([b.from]))]),
-    h("h3", {}, "What to build"), h("div", { class: "text" }, prose(D.body) || "The spec does not say.")];
-  const kids = [h("h2", {}, b.title),
-    h("p", { class: "sub" }, [b.name, STATES[b.state][0], b.id && `bead ${b.id}`, b.self_filed && "filed by the agent"].filter(Boolean).join(", ")),
+  const said = { rejected: "You rejected it: ", changes: "You asked for: " }[b.was] || "You said: ";
+  const top1 = [h("h2", {}, title(b)),
+    h("p", { class: "sub" }, b.name, isNew(b) ? "" : `, ${STATES[b.state][0].toLowerCase()}`, b.since && !isNew(b) ? ` (${when(b.since)})` : "",
+      b.self_filed ? ", filed by the agent" : "", b.from ? ` after ${b.from}` : ""),
     b.problems.map(p => h("p", { class: "callout" }, p)), b.notes.map(p => h("p", { class: "callout info" }, p)),
-    b.comment && h("p", { class: "callout info" }, (b.was === "rejected" ? "You rejected it: " : b.was === "changes" ? "You asked for: " : "You said: ") + b.comment),
-    D.diff && [h("h3", {}, isNew ? "What changed since you reviewed it" : "The spec was edited after you accepted it"), diff(D.diff)]];
-  if (isNew) kids.push(spec);
-  else {
-    if (b.state === "needs-you") kids.push(h("h3", {}, "The worker asks"), h("div", { class: "text" }, b.question));
-    if (b.waits.length) kids.push(h("p", { class: "callout info" }, "Waits for " + b.waits.join(", ")));
-    kids.push(h("h3", {}, "What the harness checked"));
-    if (D.attempts.length) {
-      kids.push(attempt(D.attempts[0]));
-      if (D.attempts.length > 1) kids.push(fold("older", plural(D.attempts.length - 1, "earlier attempt"), D.attempts.slice(1).map(a =>
-        h("div", { style: "margin-top:14px" }, attempt(a)))));
-    } else kids.push(h("p", { class: "quiet" }, b.state === "landed" ? "It landed before evidence was kept."
-      : "Nothing yet. The harness re-runs the proof when the bead lands."));
-    if (b.pr) kids.push(h("p", {}, h("a", { href: /^https:\/\//.test(b.pr) ? b.pr : null, target: "_blank", rel: "noreferrer" }, b.pr),
-      b.pr_state && ` ${b.pr_state.toLowerCase()}`));
-    if (D.report) {
-      const report = b.left ? D.report.replace(b.left, "").trim() : D.report;
-      kids.push(h("h3", {}, "What the worker says"), h("p", { class: "sub" }, "The worker's own account."),
-        h("div", { class: "text" }, report || "Only what is left, below."));
-    }
-    if (b.left) kids.push(h("h3", {}, "Left to do"), h("div", { class: "text" }, b.left.replace(/^[^:]*:\s*/, "")));
-    if (D.files.length) kids.push(h("h3", {}, "Files it has changed so far"), h("ul", { class: "files" }, D.files.map(f => h("li", {}, h("code", {}, f)))));
-    if (D.worker_notes) kids.push(fold("notes", "Notes on the bead", h("pre", {}, D.worker_notes)));
-    if (D.timeline.length) kids.push(h("h3", {}, "Timeline"), h("ul", { class: "time" }, D.timeline.map(e =>
-      h("li", {}, h("time", {}, when(e.at)), h("span", {}, e.text)))));
-    kids.push(h("h3", {}, "Spec"), fold("spec", "Show what was asked for", spec));
+    b.comment && h("p", { class: "callout info" }, said + b.comment)];
+  let kids;
+  if (isNew(b)) {
+    kids = [top1, h("div", { style: "margin-top:16px" }, chips("Needs", b.deps), chips("Unlocks", users(sel))),
+      D.diff && [h("h3", {}, "What changed since you reviewed it"), diff(D.diff)],
+      h("div", { style: "margin-top:26px" }, prose(D.own || "The spec does not say what to build.")), facts(b),
+      D.shared.length ? h("div", { class: "folds" }, sharedFold()) : null];
+  } else {
+    const a = D.attempts[0], report = b.left ? D.report.replace(b.left, "").trim() : D.report;
+    kids = [top1,
+      b.state === "needs-you" && [h("h3", {}, "The worker asks"), prose(b.question, true)],
+      b.waits.length ? h("div", { style: "margin-top:16px" }, chips("Waits for", b.waits.map(w => w.split(" ")[0])), b.waits.filter(w => w.includes(" ")).map(w => h("p", { class: "sub" }, w))) : null,
+      D.diff && [h("h3", {}, "The spec was edited after you accepted it"), diff(D.diff)],
+      b.pr && h("p", { style: "margin-top:14px" }, "Pull request ", h("a", { href: /^https:\/\//.test(b.pr) ? b.pr : null, target: "_blank", rel: "noreferrer" }, b.pr), b.pr_state && `, ${b.pr_state.toLowerCase()}`),
+      b.left && [h("h3", {}, "Left to do"), prose(b.left.replace(/^[^:]*:\s*/, ""), true)],
+      a && [h("h3", {}, "Checked by the harness"), attempt(a)],
+      report && [h("h3", {}, "Reported by the worker"), !a && h("p", { class: "quiet", style: "margin-bottom:8px" }, b.state === "landed"
+        ? "The harness's own results were not saved for this bead." : "The harness has not checked this yet."), prose(report, true)],
+      !a && !report && b.state !== "needs-you" && h("div", { style: "margin-top:26px" }, prose(D.own)),
+      h("div", { class: "folds" },
+        a?.files?.length ? fold("files", "Files changed", a.files.length, fileList(a.files)) : null,
+        D.files.length ? fold("sofar", "Files changed so far", D.files.length, h("ul", { class: "files" }, D.files.map(f => h("li", {}, h("code", {}, f))))) : null,
+        D.attempts.length > 1 ? fold("older", "Earlier attempts", D.attempts.length - 1, D.attempts.slice(1).map(x => h("div", { style: "margin-bottom:22px" }, attempt(x)))) : null,
+        fold("spec", "Spec", "what was asked for", (a || report || b.state === "needs-you") && prose(D.own), facts(b), chips("Needs", b.deps), chips("Unlocks", users(sel))),
+        sharedFold(),
+        D.worker_notes ? fold("notes", "Notes", "", prose(D.worker_notes, true)) : null,
+        D.timeline.length ? fold("time", "Timeline", plural(D.timeline.length, "event"), h("ul", { class: "time" }, D.timeline.map(e => h("li", {}, h("time", {}, when(e.at)), h("span", {}, e.text))))) : null)];
   }
-  box.replaceChildren(h("div", {}, kids));
+  box.replaceChildren(h("div", { class: "page" }, kids));
   box.scrollTop = same ? top : 0;
 }
 
-// The buttons keep what you are typing: they are redrawn only when the bead or its state changes.
+// Redrawn only when the bead or its state changes, so it keeps what you are typing.
 function drawAct() {
-  const b = bead(sel), key = b ? [sel, b.state, b.edited, editing === sel].join() : "";
+  const b = bead(sel), key = b ? [sel, b.state, b.edited, editing === sel, asking].join() : "";
   if (key === acted) return;
   acted = key;
-  const box = $("act");
-  if (!b) return box.replaceChildren();
-  const btn = (text, fn, main, k) => h("button", { class: "btn" + (main ? " main" : ""), onclick: fn }, text, k && h("kbd", {}, k));
-  const note = (label, id) => {
-    const t = h("textarea", { id, rows: 2, oninput: e => drafts[sel] = e.target.value });
+  const btn = (text, fn, cls, k) => h("button", { class: "btn " + (cls || ""), onclick: fn }, text, k && h("kbd", {}, k));
+  const field = (label, id) => {
+    const t = h("textarea", { id, rows: 3, oninput: e => drafts[sel] = e.target.value });
     t.value = drafts[sel] || "";
     return [h("label", { for: id }, label), t];
   };
-  if (editing === sel) box.replaceChildren(h("div", { class: "buttons", style: "margin:0" }, btn("Save spec", saveEdit, true),
-    btn("Discard edits", () => { editing = null; draw(); })));
-  else if (PROPOSAL.includes(b.state)) box.replaceChildren(...note("Comment for the agent", "comment"), h("div", { class: "buttons" },
-    b.state !== "accepted" && btn("Accept", () => judge("accepted"), true, "A"),
-    btn("Ask for changes", () => judge("changes"), false, "C"), b.state !== "rejected" && btn("Reject", () => judge("rejected"), false, "R"),
-    btn("Edit spec", () => { editing = sel; draw(); })));
-  else if (b.state === "needs-you") box.replaceChildren(...note("Your answer", "answer"),
-    h("div", { class: "buttons" }, btn("Send answer", answer, true)));
-  else if (b.edited) box.replaceChildren(h("div", { class: "buttons", style: "margin:0" }, btn("Accept the edited spec", () => judge("accepted"), true)));
-  else box.replaceChildren();
+  let kids = null;
+  if (!b) kids = null;
+  else if (editing === sel) kids = h("div", { class: "buttons" }, btn("Save spec", saveEdit, "main"), btn("Discard edits", () => { editing = ""; draw(); }));
+  else if (isNew(b) && asking) kids = [...field(asking === "changes" ? "What should change?" : "Why not? (optional, the agent reads it)", "comment"),
+    h("div", { class: "buttons" }, btn(asking === "changes" ? "Ask for changes" : "Reject bead", () => judge(asking), "main"), btn("Cancel", () => { asking = ""; drawAct(); }))];
+  else if (isNew(b)) kids = h("div", { class: "buttons" }, b.state === "accepted" ? h("span", { class: "quiet" }, "You accepted this.") : btn("Accept", () => judge("accepted"), "main", "A"),
+    btn("Ask for changes", () => ask("changes"), "", "C"), b.state !== "rejected" && btn("Reject", () => ask("rejected"), "", "R"),
+    btn("Edit spec", () => { editing = sel; draw(); }, "plain push"));
+  else if (b.state === "needs-you") kids = [...field("Your answer", "answer"), h("div", { class: "buttons" }, btn("Send answer", answer, "main"))];
+  else if (b.edited) kids = h("div", { class: "buttons" }, btn("Accept the edited spec", () => judge("accepted"), "main"));
+  $("act").replaceChildren(...(kids ? [h("div", {}, kids)] : []));
+  if (asking) $("comment").focus();
 }
 function drawSend() {
-  const n = s => S.beads.filter(b => b.state === s).length, ok = n("accepted"), fresh = s => S.beads.filter(b => b.state === s && !b.told).length,
-    back = fresh("changes"), no = fresh("rejected"), left = n("proposed");
-  const key = [ok, back, no, left, busy, S.required].join();
+  const of = s => S.beads.filter(b => b.state === s), n = s => of(s).length, fresh = s => of(s).filter(b => !b.told).length;
+  const ok = n("accepted"), back = fresh("changes"), no = fresh("rejected"), left = of("proposed").filter(b => !b.problems.length);
+  const key = [tab, ok, back, no, left.length, busy, sure].join();
   if (key === sent) return;
   sent = key;
-  if (!ok && !back && !no) return $("send").replaceChildren();
-  const text = [ok && `Create ${plural(ok, "bead")}`, back && (ok ? "send back " : "Send back ") + back].filter(Boolean).join(" and ") || "Send review";
-  const old = $("overall")?.value || "";
-  $("send").replaceChildren(h("label", { for: "overall" }, "Note on the whole plan (optional)"), h("textarea", { id: "overall", rows: 1 }),
-    h("div", { class: "buttons" }, h("button", { class: "btn main", disabled: busy, onclick: finish }, busy ? "Creating beads" : text),
-      left ? h("span", { class: "quiet" }, `${left} still to review`) : null));
-  $("overall").value = old;
+  const note = $("overall")?.value || "";
+  if (tab !== "review" || !(ok || back || no || left.length > 1)) return $("send").replaceChildren();
+  if (sure) return $("send").replaceChildren(h("p", {}, `Accept ${left.length} beads without opening each one?`),
+    h("div", { class: "buttons" }, h("button", { class: "btn main", onclick: acceptRest }, `Accept ${left.length}`), h("button", { class: "btn", onclick: () => { sure = false; drawSend(); } }, "Cancel")));
+  const any = ok || back || no, list = [ok && `${ok} accepted`, back && `${back} to change`, no && `${no} rejected`].filter(Boolean).join(", ");
+  $("send").replaceChildren(h("p", {}, any ? `${list}. The agent has not been told yet.` : "Accept a bead and the agent can start on it."),
+    ...(any ? [h("textarea", { id: "overall", rows: 1, placeholder: "Note to the agent (optional)", "aria-label": "Note to the agent" })] : []),
+    h("div", { class: "buttons" }, any ? h("button", { class: "btn main", disabled: busy, onclick: finish }, busy ? "Creating beads" : ok ? `Create ${plural(ok, "bead")}` : "Send to the agent") : null,
+      left.length > 1 ? h("button", { class: "btn plain", disabled: busy, onclick: () => { sure = true; drawSend(); } }, any ? `Accept other ${left.length}` : `Accept all ${left.length}`) : null));
+  if ($("overall")) $("overall").value = note;
 }
-function draw() { drawTop(); drawChart(); drawDetail(); drawAct(); drawSend(); }
 
+// ---- map: only what is not finished, each row after the rows it needs
+
+function drawMap() {
+  const nodes = S.beads.filter(b => b.state !== "landed" && b.state !== "rejected"), box = $("map"), wide = box.clientWidth;
+  const key = JSON.stringify([wide, nodes.map(b => [b.name, b.title, b.state, b.deps])]);
+  if (key === mapped) return;
+  mapped = key;
+  if (!nodes.length) return box.replaceChildren(h("p", { class: "none", style: "padding:32px 20px" }, "Every bead has landed."));
+  const W = 196, H = 50, GAP = 18, ROW = 92, has = new Map(nodes.map(b => [b.name, b])), up = {}, level = {};
+  const deps = b => b.deps.filter(d => has.has(d)), above = {};
+  const all = n => above[n] || (above[n] = new Set(), deps(has.get(n)).forEach(d => { above[n].add(d); all(d).forEach(x => above[n].add(x)); }), above[n]);
+  const depth = (n, trail = []) => trail.includes(n) ? 0 : level[n] ?? (level[n] = Math.max(-1, ...deps(has.get(n)).map(d => depth(d, [...trail, n]))) + 1);
+  // a thread that only repeats a longer way round is left out
+  nodes.forEach(b => { depth(b.name); up[b.name] = deps(b).filter(d => !deps(b).some(o => o !== d && all(o).has(d))); });
+  // long threads get a slot in each row they pass, so they go around the beads
+  const grid = [], cells = {}, links = [];
+  const cell = (id, row, w, name) => (grid[row] ||= []).push(cells[id] = { id, row, w, name, near: [], x: 0 });
+  nodes.forEach(b => cell(b.name, level[b.name], W, b.name));
+  nodes.forEach(b => up[b.name].forEach(d => {
+    const way = [d];
+    for (let r = level[d] + 1; r < level[b.name]; r++) { const id = `${d}>${b.name}@${r}`; cell(id, r, 10); way.push(id); }
+    way.push(b.name);
+    way.slice(1).forEach((id, i) => { cells[id].near.push(way[i]); cells[way[i]].near.push(id); });
+    links.push(way);
+  }));
+  const mean = c => c.near.length ? c.near.reduce((s, n) => s + cells[n].x, 0) / c.near.length : c.x;
+  const place = row => { let x = 0; row.forEach(c => { c.x = x + c.w / 2; x += c.w + GAP; }); row.forEach(c => c.x -= (x - GAP) / 2); };
+  grid.forEach(place);
+  for (let i = 0; i < 24; i++) for (const row of i % 2 ? [...grid].reverse() : grid) {
+    row.forEach(c => c.want = mean(c));
+    row.sort((a, b) => a.want - b.want);
+    row.forEach((c, j) => { const p = row[j - 1]; c.x = p ? Math.max(c.want, p.x + (p.w + c.w) / 2 + GAP) : c.want; });
+    const off = row.reduce((s, c) => s + c.x - c.want, 0) / row.length;
+    row.forEach(c => c.x -= off);
+  }
+  // beads with no thread stand beside their row instead of pulling the map apart
+  for (const row of grid) {
+    const tied = row.filter(c => c.near.length);
+    let x = tied.length ? Math.min(...tied.map(c => c.x - c.w / 2)) - GAP : row.length * (W + GAP) / 2;
+    row.filter(c => !c.near.length).forEach(c => { c.x = x - W / 2; x -= W + GAP; });
+  }
+  const every = Object.values(cells), lo = Math.min(...every.map(c => c.x - c.w / 2)), hi = Math.max(...every.map(c => c.x + c.w / 2));
+  const shift = Math.max(24, (wide - (hi - lo)) / 2) - lo, y = r => 62 + r * ROW, full = Math.max(wide, hi - lo + 48), tall = y(grid.length) + 10;
+  const paths = links.map(way => {
+    const at = way.map(id => [cells[id].x + shift, cells[id].row, !cells[id].name]);
+    let d = `M${at[0][0]} ${y(at[0][1]) + H}`;
+    for (let i = 1; i < at.length; i++) {
+      const [x0, r0] = at[i - 1], [x1, r1, pass] = at[i], a = y(r0) + H, b = y(r1);
+      d += ` C${x0} ${(a + b) / 2} ${x1} ${(a + b) / 2} ${x1} ${b}` + (pass ? ` L${x1} ${b + H}` : "");
+    }
+    return svg("path", { d, "data-a": way[0], "data-b": way.at(-1) });
+  });
+  const light = n => paths.forEach(p => p.setAttribute("class", n && (p.dataset.a === n || p.dataset.b === n) ? "near" : ""));
+  const used = Object.keys(STATES).filter(s => nodes.some(b => b.state === s));
+  box.replaceChildren(h("div", { class: "key" }, used.map(s => h("span", {}, glyph(s), STATES[s][0]))),
+    svg("svg", { class: "edges", width: full, height: tall, "aria-hidden": "true" }, ...paths),
+    ...nodes.map(b => h("button", { class: "node", title: `${b.name}: ${STATES[b.state][0]}`, onclick: () => jump(b.name), onmouseenter: () => light(b.name), onmouseleave: () => light(""),
+      onfocus: () => light(b.name), onblur: () => light(""),
+      style: `left:${cells[b.name].x + shift - W / 2}px;top:${y(level[b.name])}px;width:${W}px;height:${H}px` }, glyph(b.state), h("b", {}, title(b)))));
+}
+
+function draw() {
+  $("split").hidden = tab === "map"; $("map").hidden = tab !== "map";
+  drawTop();
+  if (tab === "map") return drawMap();
+  drawList(); drawDetail(); drawAct(); drawSend();
+}
+
+// ---- moving around and deciding
+
+function pickFor(view) {
+  const list = order();
+  return list.some(b => b.name === last[view]) ? last[view] : list[0]?.name || "";
+}
+function choose(name) {
+  if (name !== sel) { asking = ""; sel = name; }
+  last[tab] = name;
+  history.replaceState(null, "", "#" + [tab, name].filter(Boolean).map(encodeURIComponent).join("/"));
+}
+function leaveEdit() {
+  if (editing && $("edit") && $("edit").value !== D.text && !confirm(`Discard your edits to ${editing}?`)) return false;
+  editing = "";
+  return true;
+}
+function go(view) {
+  if (!leaveEdit()) return;
+  tab = view; find = ""; $("find").value = ""; sure = false;
+  choose(view === "map" ? "" : pickFor(view));
+  draw();
+  if (view !== "map") { $("list").scrollTop = 0; reveal(); act(loadBead); }
+}
+function jump(name) { // from anywhere to a bead, in the view that holds it
+  if (!leaveEdit()) return;
+  tab = viewOf(bead(name)); find = ""; $("find").value = "";
+  return select(name);
+}
+const reveal = () => document.querySelector('.item[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+async function select(name) {
+  if (editing !== name && !leaveEdit()) return;
+  choose(name);
+  draw(); reveal();
+  await act(loadBead);
+}
+async function loadBead() {
+  const want = sel;
+  if (want && editing !== want) {
+    const d = await api("/api/bead?name=" + encodeURIComponent(want));
+    if (want !== sel) return;
+    D = d;
+  }
+  draw();
+}
 async function load(fresh) {
   const next = await api("/api/state" + (fresh ? "?fresh=1" : ""));
-  const changed = JSON.stringify(next) !== JSON.stringify(S);
   S = next;
-  if (!bead(sel)) sel = (inOrder().find(b => ["needs-you", "proposed"].includes(b.state)) || inOrder()[0] || {}).name || "";
-  const want = sel, d = want && editing !== want ? await api("/api/bead?name=" + encodeURIComponent(want)) : D;
-  if (want !== sel) return;
-  D = d;
-  if (changed) draw(); else { drawDetail(); drawAct(); }
+  if (!tab) {
+    const [v, n] = location.hash.slice(1).split("/").map(decodeURIComponent);
+    const has = s => S.beads.some(b => b.state === s);
+    tab = TABS[v] ? v : has("needs-you") ? "running" : has("proposed") || !S.beads.some(b => !isNew(b)) ? "review" : "running";
+    if (tab !== "map") choose(bead(n) && viewOf(bead(n)) === tab ? n : pickFor(tab));
+  } else if (tab !== "map" && !editing && !(bead(sel) && viewOf(bead(sel)) === tab)) choose(pickFor(tab));
+  await loadBead();
   if (S.error) say("Could not read the beads database, so this may be out of date.\n" + S.error);
   else if ($("banner").className !== "good" && !$("banner").dataset.hold) say("");
 }
@@ -435,39 +593,40 @@ async function act(fn) {
   say("");
   try { await fn(); } catch (e) { fail(e); if (e.code === 409) await load(true).catch(fail); }
 }
-async function select(name) {
-  if (editing && editing !== name) {
-    if ($("edit") && $("edit").value !== D.text && !confirm("Discard your edits to " + editing + "?")) return;
-    editing = null;
-  }
-  sel = name;
-  history.replaceState(null, "", "#" + encodeURIComponent(name));
-  document.querySelectorAll(".bead").forEach(e => e.setAttribute("aria-current", String(e.dataset.bead === name)));
-  document.querySelector('.bead[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
-  drawThreads(); drawAct();
-  await act(() => load(false));
-}
+function ask(what) { asking = what; drawAct(); }
 function judge(verdict) {
-  const b = bead(sel), name = sel, comment = (drafts[sel] || "").trim();
-  if (verdict === "changes" && !comment) { $("comment")?.focus(); fail(new Error("Say what should change, so the agent can act on it.")); return; }
+  const name = sel, b = bead(name), comment = verdict === "accepted" ? "" : (drafts[name] || "").trim();
+  if (!D || D.name !== name) return;
+  if (verdict === "changes" && !comment) { $("comment").focus(); fail(new Error("Say what should change, so the agent can act on it.")); return; }
+  const list = order(), after = [...list.slice(list.indexOf(b) + 1), ...list].find(x => x.state === "proposed" && x.name !== name);
   return act(async () => {
-    await api("/api/review", { name, hash: D.name === name ? D.hash : b.hash, verdict, comment });
+    await api("/api/review", { name, hash: D.hash, verdict, comment });
     delete drafts[name];
-    acted = "";
+    asking = "";
+    if (isNew(b) && after && sel === name) choose(after.name);
     await load(true);
-    const next = PROPOSAL.includes(b.state) && inOrder().find(x => x.state === "proposed");
-    if (next && sel === name) await select(next.name);
+    reveal();
   });
 }
+const acceptRest = () => act(async () => {
+  busy = true; sure = false; drawSend();
+  try {
+    for (const b of S.beads.filter(b => b.state === "proposed" && !b.problems.length)) await api("/api/review", { name: b.name, hash: b.hash, verdict: "accepted", comment: "" });
+  } finally { busy = false; await load(true); }
+});
 const saveEdit = () => act(async () => {
   await api("/api/edit", { name: sel, hash: D.hash, text: $("edit").value });
-  editing = null;
-  await load(true); draw();
-});
-const answer = () => act(async () => {
-  await api("/api/unblock", { name: sel, note: drafts[sel] || "" });
-  delete drafts[sel];
+  editing = "";
   await load(true);
+});
+const answer = e => act(async () => {
+  const name = sel, b = e.currentTarget;
+  b.disabled = true; b.textContent = "Sending";
+  try {
+    await api("/api/unblock", { name, note: drafts[name] || "" });
+    delete drafts[name];
+    await load(true);
+  } finally { b.disabled = false; b.textContent = "Send answer"; }
 });
 const finish = () => act(async () => {
   busy = true; drawSend();
@@ -475,20 +634,23 @@ const finish = () => act(async () => {
     const r = await api("/api/finish", { note: $("overall").value });
     $("overall").value = "";
     if (r.held.length) fail(new Error(`${plural(r.created.length, "bead")} created. Not created: ${r.held.join(", ")}\n${r.output}`));
-    else say(`Review sent. ${plural(r.created.length, "bead")} created.`, true);
+    else say(r.created.length ? `${plural(r.created.length, "bead")} created. The agent has your review.` : "The agent has your review.", true);
   } finally { busy = false; }
   await load(true);
 });
+$("find").addEventListener("input", e => { find = e.target.value.trim(); drawList(); });
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !S || editing || /TEXTAREA|INPUT/.test(e.target.tagName)) return;
-  const b = bead(sel), list = inOrder(), i = list.findIndex(x => x.name === sel), isNew = b && PROPOSAL.includes(b.state);
-  if (e.key === "j" && list[i + 1]) select(list[i + 1].name);
+  if (e.key === "Escape" && asking) { asking = ""; return drawAct(); }
+  if (e.metaKey || e.ctrlKey || e.altKey || !S || editing || tab === "map" || /TEXTAREA|INPUT/.test(e.target.tagName)) return;
+  const b = bead(sel), list = order(), i = list.findIndex(x => x.name === sel), mine = b && isNew(b);
+  if (e.key === "/") { e.preventDefault(); $("find").focus(); }
+  else if (e.key === "j" && list[i + 1]) select(list[i + 1].name);
   else if (e.key === "k" && list[i - 1]) select(list[i - 1].name);
-  else if (e.key === "a" && isNew && b.state !== "accepted" && D?.name === sel) judge("accepted");
-  else if (e.key === "r" && isNew && b.state !== "rejected" && D?.name === sel) judge("rejected");
-  else if (e.key === "c" && isNew) { e.preventDefault(); $("comment").focus(); }
+  else if (e.key === "a" && mine && b.state !== "accepted") judge("accepted");
+  else if (e.key === "r" && mine && b.state !== "rejected") { e.preventDefault(); ask("rejected"); }
+  else if (e.key === "c" && mine) { e.preventDefault(); ask("changes"); }
 });
-new ResizeObserver(() => S && drawThreads()).observe($("chart"));
+new ResizeObserver(() => S && tab === "map" && drawMap()).observe($("map"));
 load(true).catch(fail);
 setInterval(() => { if (!document.hidden && !busy) load(false).catch(fail); }, 4000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false).catch(fail); });
